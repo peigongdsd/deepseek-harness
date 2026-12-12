@@ -36,6 +36,7 @@ import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { Service } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
@@ -601,6 +602,26 @@ export function orderByModuleGraph(entries: readonly WebBootEntry[]): WebBootEnt
   return ordered
 }
 
+/**
+ * Select a profile's browser entry points and their declared service and module dependencies.
+ * @param entries - active rows in assembly order.
+ * @param roots - package IDs selected by this profile, including the parser bootstrap.
+ * @returns reachable rows in their original order.
+ */
+export function selectClientEntries(entries: WebBootEntry[], roots: readonly string[]): WebBootEntry[] {
+  const byId = new Map(entries.map(entry => [entry.id, entry]))
+  const reachable = new Set<string>()
+  function visit(id: string): void {
+    const row = byId.get(id) ?? byId.get(stripClientSuffix(id))
+    if (!row || reachable.has(row.id)) return
+    reachable.add(row.id)
+    for (const dependency of row.inject ?? []) visit(dependency)
+    for (const dependency of row.external ?? []) visit(dependency)
+  }
+  roots.forEach(visit)
+  return entries.filter(row => reachable.has(row.id))
+}
+
 /** Bootstrap package whose ordinary client bundle supplies the module-system implementation. */
 const CLIENT_MODULES_ID = '@deepseek-ai/dsh-client-modules'
 
@@ -663,6 +684,7 @@ window.__ModuleLoader__={
  * boot activation audit reports it).
  */
 export class ClientModuleRegistry extends Service {
+  static Config = z.object({ browserRoots: z.array(z.string()) })
   static inject = ['loader']
 
   /**
@@ -687,8 +709,9 @@ export class ClientModuleRegistry extends Service {
    * Build the service: subscribe, seed, and run the activation flush.
    * Bundle routes follow the optional Web carrier's injected lifecycle.
    * @param ctx - plugin context carrying Loader and an optional Web carrier.
+   * @param profile - optional root packages for a dedicated browser application.
    */
-  constructor(ctx: Context) {
+  constructor(ctx: Context, private readonly profile: { browserRoots?: string[] } = {}) {
     super(ctx, 'clientModules')
     const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
     // The client build fixes this read into the built Host artifact.
@@ -858,7 +881,10 @@ export class ClientModuleRegistry extends Service {
   }
 
   private compose(): WebBootGraph {
-    const entries = orderByModuleGraph([...this.table.values()].map(record => record.entry))
+    const activeEntries = [...this.table.values()].map(record => record.entry)
+    const roots = this.profile.browserRoots
+    const selected = roots?.length ? selectClientEntries(activeEntries, [...PARSER_PRELOAD_IDS, ...roots]) : activeEntries
+    const entries = orderByModuleGraph(selected)
     const bootstrap = PARSER_PRELOAD_IDS
       .map(id => this.table.get(id))
       .filter((record): record is WebPluginRecord => record !== undefined)

@@ -1,0 +1,13 @@
+# Use the existing Web carrier with only the browser packages reachable from Codex.
+- id: modules
+  config:
+    browserRoots:
+      - '@deepseek-ai/dsh-client-ui-react'
+      - '@deepseek-ai/dsh-client-ui-slots'
+      - '@deepseek-ai/dsh-codex-app'
+
+- insert:
+    - id: codex-app
+      name: '@deepseek-ai/dsh-codex-app'
+      config:
+        socketPath: !!js process.env.DSH_CODEX_SOCKET ?? ''

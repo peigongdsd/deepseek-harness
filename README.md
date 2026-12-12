@@ -40,6 +40,10 @@ pnpm dsh web
 
 `pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
 
+### Use Codex app-server
+
+This fork includes a Codex Web profile. Point `DSH_CODEX_SOCKET` at your app-server's Unix socket and run `pnpm dsh codex --no-open` from the built fork. See the [setup and native protocol guide](packages/bundle/codex-app/README.md).
+
 ## Community and support
 
 - Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { QueuedSubmission } from './protocol.generated.ts'
+import type { Project, QueuedSubmission } from './protocol.generated.ts'
 import type { PanelProps } from './index.ts'
 import { QueuePanel, QueuePanelRow, Button, ReadOnlyComposer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Composer } from './Composer.tsx'
@@ -9,12 +9,13 @@ import { transcriptTurns } from './history.ts'
 import { TranscriptTurn } from './Transcript.tsx'
 import css from './style.module.css'
 
-function Actions(props: PanelProps) {
+function Actions(props: PanelProps & { project: Project | null | undefined }) {
   const { workspace, t } = props
   const thread = props.useCodex(s => s.thread)
-  const selectedProject = props.useCodex(s => s.project)
-  const projects = props.useNavigation(s => s.projects)
-  const project = projects.find(row => row.id === selectedProject?.id) ?? selectedProject
+  const { project } = props
+  const layout = props.useNavigation(s => s.layout)
+  const projects = layout.projects
+  const folder = thread && layout.forFolder(thread.cwd)
   const sections = props.useNavigation(s => s.sections)
   const [rename, setRename] = useState<'chat' | 'project' | null>(null)
   const [value, setValue] = useState('')
@@ -28,7 +29,8 @@ function Actions(props: PanelProps) {
         <button onClick={() => workspace.run(() => workspace.review(thread.id))}>{t('reviewWork')}</button>
         <button onClick={() => workspace.run(() => workspace.compact(thread.id))}>{t('compact')}</button>
         <label>{t('project')}<select value={thread.projectId ?? ''} onChange={e => workspace.run(() => workspace.move(thread.id, e.target.value))}>
-          <option value="">{t('noProject')}</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <option value="">{folder ? t('byFolder') + ' · ' + folder.name : t('noProject')}</option>
+          {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         {!!sections.length && <label>{t('section')}<select value={thread.section?.id ?? ''} onChange={e => workspace.run(() => workspace.section(thread.id, e.target.value || null))}>
           <option value="">{t('noSection')}</option>{sections.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
         <button onClick={() => workspace.run(() => workspace.archive(thread.id, true))}>{t('archive')}</button>
@@ -75,8 +77,8 @@ function QueuedMessage({ row, single, active, workspace, t }: Pick<PanelProps, '
 export function Conversation(props: PanelProps) {
   const { workspace, t } = props
   const s = props.useCodex(state => state)
-  const projects = props.useNavigation(n => n.projects)
-  const project = projects.find(p => p.id === s.project?.id) ?? s.project
+  const layout = props.useNavigation(n => n.layout)
+  const project = s.thread ? layout.projectFor(s.thread) : layout.projects.find(p => p.id === s.draftProject?.id) ?? s.draftProject
   const title = s.thread?.name || s.thread?.preview || (s.currentId ? t('untitled') : t('newChat'))
   const turns = useMemo(() => transcriptTurns(s.history.turns), [s.history.turns])
   const scroll = useRef<HTMLDivElement>(null)
@@ -104,7 +106,7 @@ export function Conversation(props: PanelProps) {
   const question = requests.find(p => p.method === 'item/tool/requestUserInput')
   return <main className={css.chat}>
     <header className={css.header}><div><strong>{title}</strong>{project && <span>{project.name}</span>}</div>
-      <Subagents {...props} /><Actions key={s.currentId ?? project?.id ?? ''} {...props} /></header>
+      <Subagents {...props} /><Actions key={s.currentId ?? project?.id ?? ''} {...props} project={project} /></header>
     {s.connection !== 'ready' && <div role="status" className={css.notice}>{t(s.connection === 'offline' ? 'offline' : 'connecting')}</div>}
     {s.readOnly && <div className={css.notice}>{t('readOnly')}</div>}
     {s.error && <div role="alert" className={css.notice}><span>{s.error}</span><button onClick={() => workspace.clearError()}>{t('dismiss')}</button></div>}

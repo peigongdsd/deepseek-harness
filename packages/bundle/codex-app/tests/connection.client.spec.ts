@@ -1,34 +1,6 @@
-import { afterEach, expect, it } from 'vitest'
-import { CodexConnection } from '../src/client/rpc.ts'
+import { expect, it } from 'vitest'
+import { connect } from './test-connection.client.ts'
 
-class Socket {
-  readyState = 1
-  onopen?: () => void
-  onmessage?: (e: { data: string }) => void
-  onclose?: () => void
-  sent: Record<string, unknown>[] = []
-  send(text: string) { this.sent.push(JSON.parse(text)) }
-  close() { this.readyState = 3; this.onclose?.() }
-  receive(message: object) { this.onmessage?.({ data: JSON.stringify(message) }) }
-}
-const opened: CodexConnection[] = []
-afterEach(() => { for (const rpc of opened.splice(0)) rpc.close() })
-
-async function connect() {
-  const socket = new Socket()
-  const rpc = new CodexConnection(socket as unknown as WebSocket, {
-    notification() {}, disconnected() {}, prompt(request) { rpc.answer(request.id, { decision: 'decline' }) },
-  })
-  opened.push(rpc)
-  const ready = rpc.open()
-  socket.onopen!()
-  await Promise.resolve()
-  expect(socket.sent[0]).toMatchObject({ method: 'initialize', params: { capabilities: { experimentalApi: true } } })
-  socket.receive({ id: socket.sent[0]!.id, result: {} })
-  await ready
-  expect(socket.sent[1]).toEqual({ method: 'initialized' })
-  return { rpc, socket }
-}
 it('correlates independent request directions even when both use the same numeric ID', async () => {
   const { rpc, socket } = await connect()
   const pending = rpc.call('model/list', {})

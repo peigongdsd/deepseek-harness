@@ -34,7 +34,7 @@ interface State {
   queue: QueuedSubmission[]
   children: Thread[]
   thread: Thread | null
-  project: Project | null
+  draftProject: Project | null
   cwd: string | null
   settings: Settings
   history: History
@@ -77,7 +77,7 @@ export class Workspace extends Store<State> {
   constructor(private readonly makeSocket: () => WebSocket) {
     super({ connection: 'connecting', error: null, account: null, needsLogin: false, login: null, modes: [], skills: [], usage: null, models: [], profiles: [],
       readOnly: false, currentId: null, queue: [], children: [], thread: null,
-      project: null, cwd: null, settings: defaults(), history: emptyHistory(),
+      draftProject: null, cwd: null, settings: defaults(), history: emptyHistory(),
       cursor: null, loading: false, sending: false, prompts: [] })
   }
 
@@ -140,7 +140,6 @@ export class Workspace extends Store<State> {
         if (rpc === this.connection) this.set({ modes: modes.data })
       })
       await this.navigation.catalog()
-      await this.navigation.refresh()
       if (rpc !== this.connection) return
       const id = routingId()
       if (id) await this.openThread(id, false)
@@ -205,7 +204,7 @@ export class Workspace extends Store<State> {
     const revision = ++this.selection
     if (navigate && routingId()) window.history.pushState(null, '', urlFor(null))
     const cwd = project?.roots[0]?.path ?? null
-    this.set({ readOnly: false, usage: null, skills: [], currentId: null, queue: [], children: [], thread: null, project, cwd,
+    this.set({ readOnly: false, usage: null, skills: [], currentId: null, queue: [], children: [], thread: null, draftProject: project, cwd,
       settings: defaults(), history: emptyHistory(),
       cursor: null, loading: false, error: null, sending: false })
     if (this.connection && this.getSnapshot().connection === 'ready') this.run(() => this.choices(revision, cwd))
@@ -231,7 +230,7 @@ export class Workspace extends Store<State> {
     this.unsubscribed.delete(id)
     if (navigate && routingId() !== id) window.history.pushState(null, '', urlFor(id))
     this.set({ currentId: id, readOnly: false, usage: null, skills: [],
-      thread: null, queue: [], children: [], history: emptyHistory(), cursor: null, project: null,
+      thread: null, queue: [], children: [], history: emptyHistory(), cursor: null, draftProject: null,
       loading: true, sending: false, cwd: null, error: null, settings: defaults() })
     try {
       let result: ThreadResumeResponse
@@ -244,8 +243,7 @@ export class Workspace extends Store<State> {
         const page = thread.historyMode === 'legacy' ? null : await rpc.call('thread/turns/list', { threadId: id, ...paging })
         const data = page?.data ?? [...(await rpc.call('thread/read', { threadId: id, includeTurns: true })).thread.turns].reverse()
         if (revision !== this.selection) return
-        const project = this.navigation.getSnapshot().projects.find(row => row.id === thread.projectId) ?? null
-        this.set({ thread, project, cwd: thread.cwd, history: prependPage(this.getSnapshot().history, data),
+        this.set({ thread, cwd: thread.cwd, history: prependPage(this.getSnapshot().history, data),
           cursor: page?.nextCursor ?? null, readOnly: true })
         this.run(() => this.readChildren(id))
         if (thread.canAcceptDirectInput !== false) this.report(reason)
@@ -270,8 +268,7 @@ export class Workspace extends Store<State> {
   }
 
   private adopt(r: ThreadStartResponse | ThreadForkResponse | ThreadResumeResponse): void {
-    const project = this.navigation.getSnapshot().projects.find(p => p.id === r.thread.projectId) ?? null
-    this.set({ thread: r.thread, currentId: r.thread.id, project, cwd: r.cwd,
+    this.set({ thread: r.thread, currentId: r.thread.id, draftProject: null, cwd: r.cwd,
       settings: { model: r.model, effort: r.reasoningEffort, serviceTier: r.serviceTier,
         permissions: r.activePermissionProfile?.id ?? null, collaborationMode: 'collaborationMode' in r ? r.collaborationMode : null } })
     this.run(() => this.readChildren(r.thread.id))
@@ -377,8 +374,8 @@ export class Workspace extends Store<State> {
     try {
       let id = s.currentId
       if (!id) {
-        const started = await rpc.call('thread/start', { projectId: s.project?.id ?? null,
-          cwd: s.cwd, ...(s.project?.roots.length ? { runtimeWorkspaceRoots: s.project.roots.map(root => root.path) } : {}),
+        const started = await rpc.call('thread/start', { projectId: s.draftProject?.id ?? null,
+          cwd: s.cwd, ...(s.draftProject?.roots.length ? { runtimeWorkspaceRoots: s.draftProject.roots.map(root => root.path) } : {}),
           model: s.settings.model, serviceTier: s.settings.serviceTier, permissions: s.settings.permissions })
         id = started.thread.id
         onThreadCreated?.(id)
@@ -489,8 +486,8 @@ export class Workspace extends Store<State> {
       this.refreshTimer = undefined
       if (!this.connection) return
       if (this.refreshProjects) this.run(() => this.navigation.catalog())
+      else this.run(() => this.navigation.refresh())
       this.refreshProjects = false
-      this.run(() => this.navigation.refresh())
     }, 100)
   }
 
@@ -524,7 +521,6 @@ export class Workspace extends Store<State> {
       case 'thread/project/updated':
         if (s.thread?.id === e.params.threadId) this.set({
           thread: { ...s.thread, projectId: e.params.projectId },
-          project: this.navigation.getSnapshot().projects.find(p => p.id === e.params.projectId) ?? null,
         })
         this.scheduleRefresh(false); return
       case 'thread/deleted':

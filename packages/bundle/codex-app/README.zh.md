@@ -59,9 +59,9 @@ codex app-server --listen "unix://$XDG_RUNTIME_DIR/codex-frontend.sock"
 CODEX_UNIX_SOCKET="$XDG_RUNTIME_DIR/codex-frontend.sock" node apps/cli/lib/bin.js codex --no-open
 ```
 
-<a id="protocol-and-ownership"></a>
 在通过 HTTPS 反向代理认证的单用户部署中，将 `DSH_CODEX_TRUSTED_SOCKET` 设为绝对路径，例如 `/run/dsh-codex/http.sock`。目录由服务用户拥有，权限为 `0750`，服务主组只与代理共享。此模式停用 TCP 监听和启动令牌，能连接这个 `0660` 套接字的客户端都有所有者权限。代理须保护所有路由（含 WebSocket 升级），保留 Host 和 Origin，并为 DSH 设置 `--public-url`、`--trusted-host` 和 `--no-open`。`CODEX_UNIX_SOCKET` 仍指向独立的 app-server 套接字。
 
+<a id="protocol-and-ownership"></a>
 ## 协议与状态归属
 
 当前适配目标是 `codex-cli 0.177.3` 导出的协议。[Codex app-server 指南](https://developers.openai.com/codex/app-server/) 介绍连接生命周期。已安装的二进制文件导出的实验性接口还定义了项目归属、分区和设置等功能。升级 Codex 时这些接口可能发生变化。
@@ -69,7 +69,7 @@ CODEX_UNIX_SOCKET="$XDG_RUNTIME_DIR/codex-frontend.sock" node apps/cli/lib/bin.j
 | 操作 | 客户端行为 |
 | --- | --- |
 | 连接 | 浏览器打开经过认证的同源 WebSocket，主机将升级请求转给配置的 Unix 套接字。每个标签页发送带有 `experimentalApi` 的 `initialize` 请求，收到回复后发送 `initialized`。 |
-| 项目与分区 | 侧边栏从 `project/list` 和 `threadSection/list` 获取数据。每组单独使用筛选条件和游标分页调用 `thread/list`。项目显式设为 null 可选出未归属项目的对话。服务器 ID 可区分同路径的项目，改名也不受影响。新对话携带所选项目、工作目录及工作区根目录。 |
+| 项目与分区 | 侧边栏根据 `project/list` 和 `threadSection/list` 显示项目和分区，保留分区归属和明确指定的项目 ID。未指定项目的对话按工作目录与项目根目录精确匹配。若多个项目匹配，优先选择根目录最少的项目，数量相同则按服务器顺序选择。没有匹配项的对话留在“对话”中。侧边栏合并同名且根目录及其顺序相同的空项目副本。各个 `thread/list` 筛选条件使用独立的游标。新建对话时，客户端会发送所选项目、工作目录和工作区根目录。 |
 | 对话与历史 | `thread/start`、`thread/resume` 和 `thread/turns/list` 提供实时状态与历史轮次。重新加载后，轮次和各项内容仍保留原 ID。客户端合并重叠的分页、增量数据和结束通知。旧版对话也可直接返回历史记录。 |
 | 模型与模式 | `config/read` 提供项目的实际默认值，`model/list` 提供模型名称、推理强度、图片支持和服务等级。权限与协作模式各自查询。通过 `thread/settings/update` 更改现有对话的设置。 |
 | 发送消息 | `turn/start` 发送文本、图片和所选 skill。运行期间可通过 `turn/steer` 并指定当前轮次 ID 来引导，或通过 `turn/interrupt` 中断。界面显示公开消息、推理摘要、命令输出、计划、变更、工具调用和 Codex 返回的 token 用量。 |

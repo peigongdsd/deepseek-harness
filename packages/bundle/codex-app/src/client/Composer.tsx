@@ -23,7 +23,7 @@ async function readImage(file: File): Promise<Attachment> {
 
 export function Composer({ workspace, useCodex, t }: PanelProps) {
   const s = useCodex(state => state)
-  const key = s.currentId ?? 'draft:' + (s.project?.id ?? '')
+  const key = s.currentId ?? 'draft:' + (s.draftProject?.id ?? '')
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [changing, setChanging] = useState(false)
   const [attaching, setAttaching] = useState(false)

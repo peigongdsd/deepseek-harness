@@ -199,8 +199,21 @@ it.skipIf(!codex)('uses the shared DSH composer, model picker and subagent tree 
     await expect.poll(() => composer.inputValue()).toBe('')
     await page.getByRole('button', { name: 'Stop turn' }).click()
     await page.getByText('Interrupted', { exact: true }).waitFor()
+    // A chat without an explicit assignment should still appear under its exact folder after reconnect.
+    const actions = page.getByLabel('Chat actions', { exact: true })
+    await actions.click()
+    const membership = page.getByRole('combobox', { name: 'Project', exact: true })
+    await membership.selectOption({ label: 'By folder · Example project' })
+    await expect.poll(() => membership.inputValue()).toBe('')
+    await page.reload()
+    const projectGroup = page.locator('nav section').filter({ has: page.getByRole('button', { name: 'Example project', exact: true }) })
+    await projectGroup.locator('[aria-current="page"]').waitFor()
+    expect(await page.locator('nav [aria-current="page"]').count()).toBe(1)
+    await actions.click()
+    await membership.waitFor()
+    expect(await membership.inputValue()).toBe('')
     expect(calls).toEqual(expect.arrayContaining([
-      'project/create', 'thread/queue/add', 'thread/queue/delete', 'turn/steer', 'turn/interrupt',
+      'project/create', 'thread/metadata/update', 'thread/queue/add', 'thread/queue/delete', 'turn/steer', 'turn/interrupt',
     ]))
     expect(models.length).toBeGreaterThan(0)
     expect(await page.getByRole('alert').allTextContents()).toEqual([])

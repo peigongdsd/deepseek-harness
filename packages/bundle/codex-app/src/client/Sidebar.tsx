@@ -47,7 +47,7 @@ function ThreadGroup(props: PanelProps & { group: Group; label: string; initial?
       {page?.error && <button className={css.subtle} title={page.error} onClick={() => workspace.run(() => workspace.navigation.load(group))}>{t('retry')}</button>}
       {page?.busy && <span className={css.subtle}>{t('loading')}</span>}
       {page && !page.busy && !page.error && !page.rows.length && <span className={css.subtle}>{t('empty')}</span>}
-      {page?.cursor && <button className={css.subtle} disabled={page.busy} onClick={() => workspace.run(() => workspace.navigation.load(group, true))}>{t('more')}</button>}
+      {page?.next && <button className={css.subtle} disabled={page.busy} onClick={() => workspace.run(() => workspace.navigation.load(group, true))}>{t('more')}</button>}
     </div>}
   </section>
 }
@@ -61,7 +61,7 @@ export function Sidebar(props: PanelProps & Pick<PropsRuntime<'sidebar'>, 'colla
   const [root, setRoot] = useState('')
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
-  const projects = props.useNavigation(s => s.projects)
+  const projects = props.useNavigation(s => s.layout.projects)
   const sections = props.useNavigation(s => s.sections)
   const needsLogin = props.useCodex(s => s.needsLogin)
   const login = props.useCodex(s => s.login)

@@ -1,5 +1,7 @@
-/** Project and section membership is resolved by app-server, including empty projects. */
-import type { Project, Thread, ThreadListParams, ThreadSection } from './protocol.generated.ts'
+/** Native Codex sidebar catalogs, folder grouping and thread lists. */
+import type { Project, ThreadListParams, ThreadSection } from './protocol.generated.ts'
+import { ProjectLayout } from './projects.ts'
+import { readPage, type ThreadPage } from './thread-pages.ts'
 import type { CodexConnection } from './rpc.ts'
 import { allPages, Store } from './store.ts'
 
@@ -12,16 +14,22 @@ export type Group = { kind: 'project' | 'section'; id: string } | { kind: 'chats
  */
 export function groupKey(group: Group): string { return JSON.stringify(group) }
 
-interface Page { rows: Thread[]; cursor: string | null; busy: boolean; error?: string }
-interface State { projects: Project[]; sections: ThreadSection[]; pages: Record<string, Page> }
+interface Page extends ThreadPage { busy: boolean; error?: string }
+interface State { layout: ProjectLayout; sections: ThreadSection[]; pages: Record<string, Page> }
 
-function filter(group: Group): ThreadListParams {
+function filters(group: Group, layout: ProjectLayout): ThreadListParams[] {
   switch (group.kind) {
-    case 'project': return { projectId: group.id, sectionId: null }
-    case 'section': return { sectionId: group.id, sortKey: 'section_position' }
-    case 'chats': return { projectId: null, sectionId: null }
-    case 'archive': return { archived: true }
-    case 'search': return { searchTerm: group.term }
+    case 'project': {
+      const { ids, folders } = layout.membership(group.id)
+      const queries: ThreadListParams[] = ids.map(projectId => ({ projectId, sectionId: null, useStateDbOnly: true }))
+      if (folders.length) queries.push({ projectId: null, sectionId: null, cwd: folders, useStateDbOnly: true })
+      return queries
+    }
+    case 'section': return [{ sectionId: group.id, sortKey: 'section_position' }]
+    // The protocol can include folders but cannot exclude them. Filter indexed pages locally.
+    case 'chats': return [{ projectId: null, sectionId: null, useStateDbOnly: true, limit: 100 }]
+    case 'archive': return [{ archived: true }]
+    case 'search': return [{ searchTerm: group.term }]
   }
 }
 
@@ -29,7 +37,7 @@ function filter(group: Group): ThreadListParams {
 export class Navigation extends Store<State> {
   private revision = 0
   private readonly visible = new Map<string, Group>()
-  constructor(private readonly transport: () => CodexConnection) { super({ projects: [], sections: [], pages: {} }) }
+  constructor(private readonly transport: () => CodexConnection) { super({ layout: new ProjectLayout([]), sections: [], pages: {} }) }
 
   /** Refresh projects and sections together, ignoring replies from superseded connections. */
   async catalog(): Promise<void> {
@@ -39,7 +47,9 @@ export class Navigation extends Store<State> {
       allPages(cursor => rpc.call('project/list', { cursor, limit: 100 })),
       allPages(cursor => rpc.call('threadSection/list', { cursor, limit: 100 })),
     ])
-    if (revision === this.revision && rpc === this.transport()) this.set({ projects, sections })
+    if (revision !== this.revision || rpc !== this.transport()) return
+    this.set({ layout: new ProjectLayout(projects), sections })
+    await this.refresh()
   }
 
   /**
@@ -71,20 +81,19 @@ export class Navigation extends Store<State> {
   async load(group: Group, more = false): Promise<void> {
     const key = groupKey(group)
     const rpc = this.transport()
-    const old = this.getSnapshot().pages[key]
-    if (more && (!old?.cursor || old.busy)) return
-    const pending: Page = { rows: old?.rows ?? [], cursor: old?.cursor ?? null, busy: true }
+    const { layout, pages } = this.getSnapshot()
+    const old = pages[key]
+    if (more && (!old?.next || old.busy)) return
+    const pending: Page = { rows: old?.rows ?? [], next: more ? old?.next ?? null : null, busy: true }
     const write = (page: Page): void => this.set({ pages: { ...this.getSnapshot().pages, [key]: page } })
+    const current = () => this.getSnapshot().pages[key] === pending
     write(pending)
     try {
-      const page = await rpc.call('thread/list', { limit: 20, sortKey: 'updated_at', modelProviders: [],
-        ...filter(group), cursor: more ? pending.cursor : null })
-      if (this.getSnapshot().pages[key] !== pending) return
-      const rows = new Map((more ? pending.rows : []).map(thread => [thread.id, thread]))
-      for (const thread of page.data) rows.set(thread.id, thread)
-      write({ rows: [...rows.values()], cursor: page.nextCursor, busy: false })
+      const page = await readPage(rpc, filters(group, layout), more ? old : undefined,
+        thread => group.kind !== 'chats' || !layout.projectFor(thread), current)
+      if (current()) write({ ...page, busy: false })
     } catch (cause) {
-      if (this.getSnapshot().pages[key] === pending) write({ ...pending, busy: false, error: String(cause) })
+      if (current()) write({ ...pending, busy: false, error: String(cause) })
     }
   }
 

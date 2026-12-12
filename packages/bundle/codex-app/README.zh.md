@@ -46,7 +46,9 @@ node apps/cli/lib/bin.js codex --no-open --host 127.0.0.1 --port 3081
 
 打开启动时打印的认证链接，并妥善保管。所有者可以查看账户中的项目和对话、提交消息、回答审批请求。只有主动选择此 profile 才会启用它。运行期间，DSH 将所有者提交的文本、路径、图片、回答等请求内容转发给配置的本地 app-server。Codex 按自身设置处理模型请求和工具执行。停止前端会关闭浏览器连接，Codex 及其历史记录仍然保留。
 
-使用 systemd 时，请根据实际安装的 Node 路径、构建好的源码目录、app-server 的服务用户和套接字调整[系统服务示例](deploy/dsh-codex.service)。示例只监听回环地址，单独保存 DSH 状态，并把启动链接写入私有目录里的 `/var/lib/dsh-codex/startup.log`。安装前用 `systemd-analyze verify` 检查替换路径后的单元文件。请使用支持 DSH 原生模块加载器的 Node 构建。TypeScript 构建成功并不能证明加载器可用。
+使用 systemd 时，请根据实际安装的 Node 路径、构建好的源码目录、app-server 的服务用户和套接字调整[系统服务示例](deploy/dsh-codex.service)。示例只监听回环地址，单独保存 DSH 状态，并把启动链接写入私有目录里的 `/var/lib/dsh-codex/startup.log`。安装前用 `systemd-analyze verify` 检查替换路径后的单元文件。
+
+DSH 的原生模块加载器依赖 Node 的构建方式。下文的浏览器测试在 Linux x64 官方版 Node 24.22.3 上通过了。部分同版本的 Nix 构建在启动时会报 `node-addon-require-builtin unsupported` 和 `Unsupported/no-getter`。遇到这个错误时，请用官方版 Node 测试守护进程，并在 `ExecStart` 中填写该可执行文件的绝对路径。
 
 示例适用于 `codex-app-server.service` 启用 `PrivateTmp=yes`、套接字符号链接指向私有临时目录的主机。`JoinsNamespaceOf` 与 `PrivateTmp=yes` 让前端和 Codex 看到相同的套接字。请使用以相同 Unix 用户运行的系统服务。用户服务有时只能看到符号链接，却找不到目标。若 app-server 使用主机的普通临时目录，请省略这两项。`PartOf` 让前端随 app-server 一起重启。
 

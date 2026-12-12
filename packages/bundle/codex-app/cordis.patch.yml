@@ -21,6 +21,10 @@
 - id: authentication-token
   disabled: !!js process.env.DSH_CODEX_TRUSTED_SOCKET !== undefined
 
+# Gate owns sign-in. Leave the authenticated Web index in charge of /.
+- id: remote-connection
+  disabled: !!js process.env.DSH_CODEX_TRUSTED_SOCKET !== undefined
+
 - insert:
     - id: codex-app
       name: '@deepseek-ai/dsh-codex-app'

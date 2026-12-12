@@ -46,13 +46,16 @@ async function stop(child?: ChildProcess): Promise<void> {
   try { await exit } finally { clearTimeout(timer) }
 }
 
-function upgrade(socketPath: string, origin: string): Promise<number | undefined> {
+function proxyStatus(socketPath: string, path: '/' | '/api/codex', origin?: string): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
     const req = request({
-      socketPath, path: '/api/codex',
+      socketPath, path,
       headers: {
-        Host: 'example.test:9443', Origin: origin, Connection: 'Upgrade', Upgrade: 'websocket',
-        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        Host: 'example.test:9443',
+        ...(path === '/' ? {} : {
+          Origin: origin, Connection: 'Upgrade', Upgrade: 'websocket',
+          'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        }),
       },
     })
     req.once('upgrade', (response, socket) => {
@@ -86,8 +89,10 @@ it.skipIf(!codex)('accepts same-origin upgrades without a login token on the pri
       env: { ...process.env, DSH_HOME: join(temp, 'dsh'), CODEX_UNIX_SOCKET: backend, DSH_CODEX_TRUSTED_SOCKET: frontend },
     })
     await expect.poll(async () => (await stat(frontend)).mode & 0o777, { timeout: 15_000 }).toBe(0o660)
-    expect(await upgrade(frontend, 'https://other.test')).toBe(403)
-    expect(await upgrade(frontend, origin)).toBe(101)
+    // Remote pairing normally owns / and would otherwise return its own login page.
+    expect(await proxyStatus(frontend, '/')).toBe(200)
+    expect(await proxyStatus(frontend, '/api/codex', 'https://other.test')).toBe(403)
+    expect(await proxyStatus(frontend, '/api/codex', origin)).toBe(101)
   } finally {
     await stop(host)
     await stop(server)

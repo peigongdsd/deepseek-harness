@@ -57,6 +57,8 @@ codex app-server --listen "unix://$XDG_RUNTIME_DIR/codex-frontend.sock"
 CODEX_UNIX_SOCKET="$XDG_RUNTIME_DIR/codex-frontend.sock" node apps/cli/lib/bin.js codex --no-open
 ```
 
+For a single-owner deployment behind an authenticated HTTPS proxy, set `DSH_CODEX_TRUSTED_SOCKET` to an absolute path such as `/run/dsh-codex/http.sock`. Use a service-owned directory with mode `0750` and the service’s primary group shared only with the proxy. This replaces the TCP listener and launch token. Every client of the `0660` socket has owner access. Protect all routes including WebSocket upgrades, preserve Host and Origin, and set `--public-url`, `--trusted-host` and `--no-open`. Keep `CODEX_UNIX_SOCKET` pointed at the separate app-server socket.
+
 ## Protocol and ownership
 
 The compatibility target is the protocol emitted by `codex-cli 0.177.3`. The public [Codex app-server guide](https://developers.openai.com/codex/app-server/) describes the lifecycle. The installed binary's experimental schema defines additional contracts used here, including project membership, sections and settings. Upgrading Codex can change those contracts.

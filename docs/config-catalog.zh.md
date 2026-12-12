@@ -1024,8 +1024,8 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-codex-app`
 
-- `inject`: `webServer`
-- `source`: [`packages/bundle/codex-app/src/index.ts:11`](../packages/bundle/codex-app/src/index.ts)
+- `inject`: `webServer` · `connection` · `connection.authentication`
+- `source`: [`packages/bundle/codex-app/src/index.ts:12`](../packages/bundle/codex-app/src/index.ts)
 
 ```ts config-catalog
 /** Transport settings for the owner-only Codex endpoint. */
@@ -2693,6 +2693,8 @@ export interface Config {
   host: string
   /** Listen port; zero requests an OS-assigned port. */
   port: number
+  /** Bind only this filesystem socket in a private service directory when configured. */
+  unixSocket?: string
   /**
    * Serve HTTPS with this certificate and key instead of plain HTTP. Both files
    * are read once, before the listener binds: an unreadable or empty file,

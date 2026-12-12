@@ -9,7 +9,7 @@
  */
 
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { Agent, request as httpsRequest } from 'node:https'
 import { connect, createServer as createTcpServer, type AddressInfo } from 'node:net'
@@ -93,6 +93,7 @@ async function loadComposition(
   gzip = false,
   host = '127.0.0.1',
   tls?: Partial<TlsConfig> | null,
+  unixSocket?: string,
 ): Promise<Context> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-webserver-loader-'))
   const configPath = join(root, 'cordis.yml')
@@ -101,6 +102,7 @@ async function loadComposition(
     '  config:',
     `    host: '${host}'`,
     `    port: ${String(port)}`,
+    ...(unixSocket === undefined ? [] : [`    unixSocket: '${unixSocket}'`]),
     ...(tls === undefined
       ? []
       : tls === null
@@ -543,6 +545,20 @@ describe('real Loader composition', () => {
     for (const host of ['localhost', 'example.com', '*', '[::]', '[fd00::1]', '10.1.2.3/8']) {
       expect(() => HttpServer.Config({ host, port: 0 }))
         .toThrow(/is not a concrete IPv4 or IPv6 address literal/)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('binds only a Unix socket and refuses a shared writable directory', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-private-'))
+    try {
+      const server = await loadComposition(0, false, '127.0.0.1', undefined, join(root, 'web.sock'))
+      await webserverFiber(server)?.await()
+      expect(server.webServer.port).toBeUndefined()
+      await chmod(root, 0o770)
+      const denied = await loadComposition(0, false, '127.0.0.1', undefined, join(root, 'denied.sock'))
+      await expect(webserverFiber(denied)?.await()).rejects.toThrow(/socket directory/)
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 

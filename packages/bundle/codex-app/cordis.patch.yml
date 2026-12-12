@@ -6,6 +6,21 @@
       - '@deepseek-ai/dsh-client-ui-slots'
       - '@deepseek-ai/dsh-codex-app'
 
+# Trusted proxy access is confined to the private Unix listener. A missing
+# setting retains the ordinary Web transport and token provider.
+- id: webserver
+  config:
+    host: !!js ctx.webStartup.host ?? '127.0.0.1'
+    port: !!js ctx.webStartup.port ?? 3080
+    tls: !!js ctx.webStartup.tls
+    unixSocket: !!js process.env.DSH_CODEX_TRUSTED_SOCKET
+    compression: gzip
+    compressionLevel: 1
+    compressionThresholdBytes: 1024
+
+- id: authentication-token
+  disabled: !!js process.env.DSH_CODEX_TRUSTED_SOCKET !== undefined
+
 - insert:
     - id: codex-app
       name: '@deepseek-ai/dsh-codex-app'

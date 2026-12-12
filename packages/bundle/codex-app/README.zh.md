@@ -60,6 +60,8 @@ CODEX_UNIX_SOCKET="$XDG_RUNTIME_DIR/codex-frontend.sock" node apps/cli/lib/bin.j
 ```
 
 <a id="protocol-and-ownership"></a>
+在通过 HTTPS 反向代理认证的单用户部署中，将 `DSH_CODEX_TRUSTED_SOCKET` 设为绝对路径，例如 `/run/dsh-codex/http.sock`。目录由服务用户拥有，权限为 `0750`，服务主组只与代理共享。此模式停用 TCP 监听和启动令牌，能连接这个 `0660` 套接字的客户端都有所有者权限。代理须保护所有路由（含 WebSocket 升级），保留 Host 和 Origin，并为 DSH 设置 `--public-url`、`--trusted-host` 和 `--no-open`。`CODEX_UNIX_SOCKET` 仍指向独立的 app-server 套接字。
+
 ## 协议与状态归属
 
 当前适配目标是 `codex-cli 0.177.3` 导出的协议。[Codex app-server 指南](https://developers.openai.com/codex/app-server/) 介绍连接生命周期。已安装的二进制文件导出的实验性接口还定义了项目归属、分区和设置等功能。升级 Codex 时这些接口可能发生变化。

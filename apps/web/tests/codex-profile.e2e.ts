@@ -1,7 +1,8 @@
 /** Keyless browser smoke for the built Codex profile and the installed app-server. */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -44,6 +45,55 @@ async function stop(child?: ChildProcess): Promise<void> {
   child.kill()
   try { await exit } finally { clearTimeout(timer) }
 }
+
+function upgrade(socketPath: string, origin: string): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      socketPath, path: '/api/codex',
+      headers: {
+        Host: 'example.test:9443', Origin: origin, Connection: 'Upgrade', Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      },
+    })
+    req.once('upgrade', (response, socket) => {
+      socket.destroy()
+      resolve(response.statusCode)
+    })
+    req.once('response', (response) => {
+      response.resume()
+      resolve(response.statusCode)
+    })
+    req.once('error', reject)
+    req.end()
+  })
+}
+
+it.skipIf(!codex)('accepts same-origin upgrades without a login token on the private proxy socket', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'dsh-proxy-'))
+  const backend = join(temp, 'app.sock')
+  const frontend = join(temp, 'web.sock')
+  const origin = 'https://example.test:9443'
+  const server = spawn(codex ?? 'codex', ['app-server', '--listen', 'unix://' + backend], {
+    cwd: temp, env: { ...process.env, CODEX_HOME: temp }, stdio: 'ignore',
+  })
+  let host: ChildProcess | undefined
+  try {
+    await expect.poll(() => access(backend).then(() => true, () => false), { timeout: 15_000 }).toBe(true)
+    host = spawn(process.env.DSH_TEST_NODE_BIN ?? process.execPath, [
+      join(repo, 'apps/cli/lib/bin.js'), 'codex', '--no-open', '--public-url', origin + '/', '--trusted-host', 'example.test:9443',
+    ], {
+      cwd: repo, stdio: 'ignore',
+      env: { ...process.env, DSH_HOME: join(temp, 'dsh'), CODEX_UNIX_SOCKET: backend, DSH_CODEX_TRUSTED_SOCKET: frontend },
+    })
+    await expect.poll(async () => (await stat(frontend)).mode & 0o777, { timeout: 15_000 }).toBe(0o660)
+    expect(await upgrade(frontend, 'https://other.test')).toBe(403)
+    expect(await upgrade(frontend, origin)).toBe(101)
+  } finally {
+    await stop(host)
+    await stop(server)
+    await rm(temp, { recursive: true, force: true })
+  }
+}, 45_000)
 
 it.skipIf(!codex)('uses the shared DSH composer, model picker and subagent tree over a standalone Codex daemon', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'dsh-codex-web-'))

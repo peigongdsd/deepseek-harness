@@ -11,12 +11,12 @@
  * its webServer isolation, while explicitly global listeners receive every instance.
  */
 
-import { readFile } from 'node:fs/promises'
+import { chmod, lstat, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse, Server } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
-import { isIP, type AddressInfo } from 'node:net'
-import { resolve } from 'node:path'
+import { isIP } from 'node:net'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -181,6 +181,8 @@ export interface Config {
   host: string
   /** Listen port; zero requests an OS-assigned port. */
   port: number
+  /** Bind only this filesystem socket in a private service directory when configured. */
+  unixSocket?: string
   /**
    * Serve HTTPS with this certificate and key instead of plain HTTP. Both files
    * are read once, before the listener binds: an unreadable or empty file,
@@ -440,6 +442,7 @@ export class WebServer extends Service {
       return value
     }).required(),
     port: z.natural().max(65535).required(),
+    unixSocket: z.string().min(1),
     // An omitted object must not become `{}` and fail the required pair fields.
     tls: z.object({
       certFile: z.string().required(),
@@ -466,6 +469,17 @@ export class WebServer extends Service {
   private fallback: WebFallback | undefined
   private server!: Server
   private listenedPort: number | undefined
+  private readonly unixConnections = new WeakSet<object>()
+
+  /**
+   * Check the actual transport of an incoming request without trusting headers.
+   * @param socket - Socket supplied by the HTTP or upgrade carrier.
+   * @returns Whether this listener accepted the socket through its Unix endpoint.
+   */
+  isUnixConnection(socket: object | undefined): boolean {
+    return socket !== undefined && this.unixConnections.has(socket)
+  }
+
   private readonly gzip: NodeMiddleware | undefined
   private readonly tlsConfig: TlsConfig | undefined
 
@@ -742,15 +756,32 @@ export class WebServer extends Service {
         }
       })
 
+      const path = this.config.unixSocket
+      if (path !== undefined) {
+        if (tls || !process.geteuid || !process.getegid || !isAbsolute(path) || path.includes('\0') || Buffer.byteLength(path) > 103) {
+          throw new Error('webserver: expected an absolute Unix socket path up to 103 bytes without TLS')
+        }
+        const parent = await lstat(dirname(path))
+        if (!parent.isDirectory() || parent.uid !== process.geteuid() || parent.gid !== process.getegid() || (parent.mode & 0o027)) {
+          throw new Error('webserver: socket directory must belong to the service user and group with mode 0700 or 0750')
+        }
+        this.server.on('connection', (socket) => { this.unixConnections.add(socket) })
+      }
       await new Promise<void>((resolve, reject) => {
         this.server.once('error', reject)
-        this.server.listen(this.config.port, this.config.host, () => {
+        const options = path === undefined ? { port: this.config.port, host: this.config.host } : { path }
+        this.server.listen(options, () => {
           this.server.off('error', reject)
           this.server.on('error', (err) => { this.ctx.logger.error(err) })
-          this.listenedPort = (this.server.address() as AddressInfo).port
+          const address = this.server.address()
+          if (address && typeof address !== 'string') this.listenedPort = address.port
           resolve()
         })
       })
+      if (path !== undefined) {
+        try { await chmod(path, 0o660) }
+        catch (error) { this.server.close(); throw error }
+      }
 
       // Node does not include upgraded sockets in closeAllConnections(), and a TLS
       // connection joins that table only after its handshake. The service owns both

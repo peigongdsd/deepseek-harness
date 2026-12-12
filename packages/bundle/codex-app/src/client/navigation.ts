@@ -3,7 +3,13 @@ import type { Project, Thread, ThreadListParams, ThreadSection } from './protoco
 import type { CodexConnection } from './rpc.ts'
 import { allPages, Store } from './store.ts'
 
+/** The native filter identifying a sidebar list. */
 export type Group = { kind: 'project' | 'section'; id: string } | { kind: 'chats' | 'archive' } | { kind: 'search'; term: string }
+/**
+ * Identify a list independently of its display label.
+ * @param group - Section, project or built-in filter.
+ * @returns A stable page key.
+ */
 export function groupKey(group: Group): string { return JSON.stringify(group) }
 
 interface Page { rows: Thread[]; cursor: string | null; busy: boolean; error?: string }
@@ -19,11 +25,13 @@ function filter(group: Group): ThreadListParams {
   }
 }
 
+/** Sidebar catalogs and independently paged thread lists for one browser. */
 export class Navigation extends Store<State> {
   private revision = 0
   private readonly visible = new Map<string, Group>()
   constructor(private readonly transport: () => CodexConnection) { super({ projects: [], sections: [], pages: {} }) }
 
+  /** Refresh projects and sections together, ignoring replies from superseded connections. */
   async catalog(): Promise<void> {
     const rpc = this.transport()
     const revision = ++this.revision
@@ -34,18 +42,32 @@ export class Navigation extends Store<State> {
     if (revision === this.revision && rpc === this.transport()) this.set({ projects, sections })
   }
 
+  /**
+   * Register a group for refresh and fetch its first page if needed.
+   * @param group - Newly visible list.
+   */
   async expand(group: Group): Promise<void> {
     this.visible.set(groupKey(group), group)
     if (!this.getSnapshot().pages[groupKey(group)]) await this.load(group)
   }
+  /**
+   * Drop cached rows and invalidate outstanding page reads.
+   * @param group - List leaving the sidebar.
+   */
   collapse(group: Group): void {
     const key = groupKey(group)
     this.visible.delete(key)
     const { [key]: _closed, ...pages } = this.getSnapshot().pages
     this.set({ pages })
   }
+  /** Refresh the lists currently visible to the user. */
   async refresh(): Promise<void> { await Promise.all([...this.visible.values()].map(group => this.load(group))) }
 
+  /**
+   * Keep only the latest in-flight response for this list.
+   * @param group - List to refresh.
+   * @param more - Append the next page when true.
+   */
   async load(group: Group, more = false): Promise<void> {
     const key = groupKey(group)
     const rpc = this.transport()
@@ -66,17 +88,34 @@ export class Navigation extends Store<State> {
     }
   }
 
+  /**
+   * Create a project and refresh the sidebar before selection.
+   * @param name - User-visible title.
+   * @param root - Absolute working directory.
+   * @param key - Idempotency key for this creation attempt.
+   * @returns The new server project.
+   */
   async createProject(name: string, root: string, key: string): Promise<Project> {
     const { project } = await this.transport().call('project/create', { name, roots: [{ path: root }], idempotencyKey: key })
     await this.catalog()
     return project
   }
 
+  /**
+   * Update a project title without changing its roots.
+   * @param projectId - Server project ID.
+   * @param name - New title.
+   */
   async renameProject(projectId: string, name: string): Promise<void> {
     await this.transport().call('project/update', { projectId, name })
     await this.catalog()
   }
 
+  /**
+   * Persist the project order.
+   * @param projectId - Project to move.
+   * @param beforeProjectId - Insert before this project, or append when null.
+   */
   async moveProject(projectId: string, beforeProjectId: string | null): Promise<void> {
     await this.transport().call('project/move', { projectId, beforeProjectId })
     await this.catalog()

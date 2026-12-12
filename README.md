@@ -42,7 +42,7 @@ pnpm dsh web
 
 ### Use Codex app-server
 
-This fork includes a Codex Web profile. Point `DSH_CODEX_SOCKET` at your app-server's Unix socket and run `pnpm dsh codex --no-open` from the built fork. See the [setup and native protocol guide](packages/bundle/codex-app/README.md).
+This fork includes a Codex Web profile. Point `CODEX_UNIX_SOCKET` at your app-server's Unix socket and run `pnpm dsh codex --no-open` from the built fork. See the [setup and native protocol guide](packages/bundle/codex-app/README.md).
 
 ## Community and support
 

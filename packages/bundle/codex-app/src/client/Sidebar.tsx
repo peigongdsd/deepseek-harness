@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { IconFolderOpenOutlineRegular, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SearchField, IconFolderOpenOutlineRegular, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PanelProps } from './index.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -75,13 +75,14 @@ export function Sidebar(props: PanelProps & Pick<PropsRuntime<'sidebar'>, 'colla
     const timer = setTimeout(() => setSearch(query.trim()), 250)
     return () => clearTimeout(timer)
   }, [query])
+  const clearSearch = useCallback(() => setQuery(''), [])
   if (collapsed && !drawer) return <nav className={css.rail}><Leading {...props} /><button className={css.icon} title={t('newChat')} aria-label={t('newChat')}
     onClick={newChat}><IconNewChatOutlineRegular /></button></nav>
   return <nav className={css.sidebar} aria-label={t('chats')}>
-    <div className={css.brand}><strong>Codex</strong><Leading {...props} /></div>
+    <div className={css.brand}><strong>{t('brand')}</strong><Leading {...props} /></div>
     <button className={css.newChat} onClick={newChat}><IconNewChatOutlineRegular />{t('newChat')}</button>
-    <input type="search" className={css.search} aria-label={t('search')} placeholder={t('search')} value={query}
-      onChange={e => setQuery(e.target.value)} />
+    <SearchField role="searchbox" className={css.search} aria-label={t('search')} placeholder={t('search')} value={query}
+      onChange={setQuery} onClear={clearSearch} clearLabel={query ? t('clearSearch') : undefined} />
     <div className={css.tree}>
       {prompts.filter(p => p.params.threadId !== current).map(p => <button className={css.pending} key={p.id}
         onClick={() => { workspace.run(() => workspace.openThread(p.params.threadId)); choose() }}>{t('pending')} · {p.params.threadId.slice(0, 8)}</button>)}
@@ -103,7 +104,7 @@ export function Sidebar(props: PanelProps & Pick<PropsRuntime<'sidebar'>, 'colla
           })
         }}>
           <label>{t('projectName')}<input autoFocus required value={name} onChange={e => setName(e.target.value)} /></label>
-          <label>{t('folder')}<input required value={root} onChange={e => setRoot(e.target.value)} placeholder="/path/to/project" /></label>
+          <label>{t('folder')}<input required value={root} onChange={e => setRoot(e.target.value)} placeholder={t('rootHint')} /></label>
           <div><button type="submit" disabled={saving || !name.trim() || !root.trim()}>{t('create')}</button>
             <button type="button" onClick={() => setAdding(false)}>{t('cancel')}</button></div>
         </form>}
@@ -117,6 +118,6 @@ export function Sidebar(props: PanelProps & Pick<PropsRuntime<'sidebar'>, 'colla
       {/^https:\/\//i.test(login.verificationUrl) && <a href={login.verificationUrl} target="_blank" rel="noreferrer">{t('verify')}</a>}
       <button onClick={() => workspace.run(() => workspace.cancelLogin())}>{t('cancel')}</button></div>
       : needsLogin && <button onClick={() => workspace.run(() => workspace.login())}>{t('signIn')}</button>}
-    {account && <div className={css.account} title={t('account')}>{account.type === 'chatgpt' ? account.email || 'ChatGPT' : account.type}</div>}
+    {account && <div className={css.account} title={t('account')}>{account.type === 'chatgpt' ? account.email || t('chatgpt') : account.type}</div>}
   </nav>
 }

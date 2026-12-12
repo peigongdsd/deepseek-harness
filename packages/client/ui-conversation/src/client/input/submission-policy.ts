@@ -8,35 +8,14 @@ import {
 } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {
-  BusyEnterBehavior, ComposerSubmitGesture, InputSubmitMode,
+  BusyEnterBehavior,
 } from '../contract/composer-submission.ts'
 import { BUSY_ENTER_FIELD, DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
 import type { ConversationSettings } from '../../submission-settings.ts'
 
 export { DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
 
-/**
- * Resolve one submission gesture against the busy-Enter preference. Plain
- * Enter and the primary Send button share the `enter` gesture, so the button
- * delivers exactly what Enter would. Direct `steer` is intentionally
- * best-effort: AgentLoop turns a closed-window submission into the next waking
- * Queue item.
- * @param preferred - the live busy-Enter preference.
- * @param running - whether the addressed agent currently reports busy.
- * @param gesture - plain Enter (or the Send button) or the Cmd/Ctrl-accelerated chord.
- * @param steeringAvailable - whether this session transport supports steering.
- * @returns Queue outside steer-capable busy state; otherwise the preferred mode or its opposite.
- */
-export function resolveSubmitMode(
-  preferred: BusyEnterBehavior,
-  running: boolean,
-  gesture: ComposerSubmitGesture,
-  steeringAvailable: boolean,
-): InputSubmitMode {
-  if (!running || !steeringAvailable) return 'queue'
-  if (gesture === 'enter') return preferred
-  return preferred === 'queue' ? 'steer' : 'queue'
-}
+export { resolveSubmitMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Busy-Enter preference shared by the composer bar inject face and its

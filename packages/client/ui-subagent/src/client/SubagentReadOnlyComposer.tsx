@@ -1,6 +1,6 @@
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
-import css from './SubagentReadOnlyComposer.module.css'
+import { ReadOnlyComposer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Why a catalog-addressed conversation cannot accept human input. */
 export interface SubagentReadOnlyMatch {
@@ -20,12 +20,6 @@ export function SubagentReadOnlyComposer({
   matched, t,
 }: Pick<SubagentReadOnlyComposerProps, 'matched' | 't'>) {
   const oneShot = matched.reason === 'one-shot'
-  return (
-    <div className={css.frame} role="status">
-      <strong>{t(oneShot ? 'readonly.oneShot.title' : 'readonly.title')}</strong>
-      <span>
-        {t(oneShot ? 'readonly.oneShot.body' : 'readonly.unknown.body')}
-      </span>
-    </div>
-  )
+  return <ReadOnlyComposer title={t(oneShot ? 'readonly.oneShot.title' : 'readonly.title')}
+    description={t(oneShot ? 'readonly.oneShot.body' : 'readonly.unknown.body')} />
 }

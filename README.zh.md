@@ -44,6 +44,10 @@ pnpm dsh web
 
 `pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
 
+### 使用 Codex app-server
+
+此 fork 包含 Codex Web profile。将 `CODEX_UNIX_SOCKET` 指向 app-server 的 Unix 套接字，在已构建的 fork 中运行 `pnpm dsh codex --no-open`。详见[配置与原生协议指南](packages/bundle/codex-app/README.zh.md)。
+
 ## 社区与支持
 
 - 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。

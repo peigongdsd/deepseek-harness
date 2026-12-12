@@ -1,0 +1,31 @@
+/** Localized question controls shared by DSH and native app-server profiles. */
+export const questionPanelLabels = {
+  en: {
+    'wait.takeTime': 'Take time',
+    'review.skipped': 'This question was skipped.',
+    'nav.prev': 'Previous question',
+    'nav.next': 'Next question',
+    'nav.minimize': 'Collapse the question card',
+    'nav.maximize': 'Expand the question card',
+    'text.expand': 'Expand',
+    'text.collapse': 'Collapse',
+    'option.recommended': 'Recommended',
+    'custom.placeholder': 'Type your answer',
+    'action.skip': 'Skip',
+    'action.next': 'Next',
+  },
+  zh: {
+    'wait.takeTime': '慢慢回答',
+    'review.skipped': '这道问题当时被跳过。',
+    'nav.prev': '上一题',
+    'nav.next': '下一题',
+    'nav.minimize': '收起问题卡片',
+    'nav.maximize': '展开问题卡片',
+    'text.expand': '展开',
+    'text.collapse': '收起',
+    'option.recommended': '推荐',
+    'custom.placeholder': '输入你的答案',
+    'action.skip': '跳过',
+    'action.next': '下一题',
+  },
+}

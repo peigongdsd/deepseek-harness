@@ -2,7 +2,16 @@
 export class Store<T extends object> {
   private readonly listeners = new Set<() => void>()
   constructor(private state: T) {}
+  /**
+   * Return the same reference until a patch is published.
+   * @returns The current snapshot.
+   */
   getSnapshot = (): T => this.state
+  /**
+   * Observe published snapshots.
+   * @param listener - Called after each update.
+   * @returns An unsubscribe function.
+   */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -13,6 +22,11 @@ export class Store<T extends object> {
   }
 }
 
+/**
+ * Drain a small catalog and reject repeated cursors.
+ * @param read - Fetch one page, starting with a null cursor.
+ * @returns Rows in server order.
+ */
 export async function allPages<T>(read: (cursor: string | null) => Promise<{ data: T[]; nextCursor: string | null }>): Promise<T[]> {
   const data: T[] = []
   const seen = new Set<string>()

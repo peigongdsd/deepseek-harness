@@ -1,12 +1,12 @@
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Context } from '@deepseek-ai/cordis'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
-  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
+  IconCheckOutlineRegular, QueuePanel, QueuePanelRow, IconCloseOutlineRegular,
+  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconSendOutlineRegular,
   IconTrashOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
@@ -134,7 +134,6 @@ export function QueueDock({
   const [editing, setEditing] = useState<{ id: MessageId; text: string; original: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
-  const listId = useId()
   const cancelEdit = useCallback((): void => { setEditing(null) }, [])
   const changeEdit = useCallback((text: string): void => {
     setEditing(current => current === null ? null : { ...current, text })
@@ -182,6 +181,7 @@ export function QueueDock({
   // Control clicks discard the reply, so the click handler itself returns nothing.
   const commitEdit = useCallback((): void => { void saveEdit() }, [saveEdit])
 
+  const toggleQueue = useCallback(() => setCollapsed(value => !value), [])
   if (rowCount === 0) return null
 
   const interactionActive = queueMutable && (editing !== null || busy !== null)
@@ -189,227 +189,203 @@ export function QueueDock({
   const listVisible = rowCount === 1 || expanded
 
   return (
-    <div className={css.dock} data-queue-dock="">
-      <div className={css.panel}>
-        {rowCount > 1 && (
-          <button
-            type="button"
-            className={css.header}
-            aria-controls={listId}
-            aria-expanded={expanded}
-            disabled={interactionActive}
-            onClick={() => { setCollapsed(value => !value) }}
-          >
-            <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>
-            <span className={css.count}>{t('queue.count', { n: rowCount })}</span>
-            {!listVisible && pendingQueue.length > 0 && (
-              <span className={css.status} role="status">{t('queue.sending')}</span>
-            )}
-            <span className={css.chevron} aria-hidden>
-              {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
-            </span>
-          </button>
-        )}
-        <ul id={listId} className={css.list} hidden={!listVisible}>
-          {listVisible && queue.map((row) => {
-            const attachments = queueAttachments(row.content)
-            const text = textOf(row.content)
-            // Disabled buttons fire no hover events, so these hints stay native titles.
-            const editHint = text === null ? t('queue.edit.unsupported') : undefined
-            const steerHint = running ? undefined : t('queue.steer.unavailable')
-            return (
-              <li key={row.id} className={css.row}>
-                {/* Single-item strip has no count header, so the row itself carries the queue glyph. */}
-                {rowCount === 1 && <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>}
-                {editing?.id === row.id
+    <QueuePanel count={rowCount} expanded={expanded} interactionActive={interactionActive}
+      onToggle={toggleQueue} label={t('queue.count', { n: rowCount })}
+      status={pendingQueue.length ? t('queue.sending') : undefined}>
+      {listVisible && queue.map((row) => {
+        const attachments = queueAttachments(row.content)
+        const text = textOf(row.content)
+        // Disabled buttons fire no hover events, so these hints stay native titles.
+        const editHint = text === null ? t('queue.edit.unsupported') : undefined
+        const steerHint = running ? undefined : t('queue.steer.unavailable')
+        return (
+          <QueuePanelRow key={row.id} single={rowCount === 1}>
+            {editing?.id === row.id
+              ? (
+                <InlineEditor
+                  value={editing.text}
+                  label={t('queue.edit')}
+                  onChange={changeEdit}
+                  onSave={commitEdit}
+                  onCancel={cancelEdit}
+                />
+              )
+              : (
+                <>
+                  {attachments.length > 0 && (
+                    <span className={css.attachments}>
+                      {attachments.map((item, index) => item.type === 'image'
+                        ? (
+                          <QueueThumb
+                            key={`${item.attachment.attachmentId}:${index}`}
+                            attachment={item.attachment}
+                            loadImage={loadImage}
+                            label={t('queue.image')}
+                          />
+                        )
+                        : (
+                          <QueueFile
+                            key={`${item.attachment.attachmentId}:${item.attachment.name}:${index}`}
+                            attachment={item.attachment}
+                            label={t('queue.file', { name: item.attachment.name })}
+                          />
+                        ))}
+                    </span>
+                  )}
+                  <span className={css.preview}>{renderFactorySlot('conversation.user.text', {
+                    text: extractTextContent(row.content),
+                    facts: QUEUE_TEXT_FACTS,
+                    interactive: false, ellipsis: true,
+                  })}</span>
+                </>
+              )}
+            {queueMutable && <div className={css.actions}>
+              {editing?.id === row.id
+                ? (
+                  <>
+                    <Tooltip portal label={t('queue.save')} side="bottom" delayMs={500}>
+                      <button
+                        type="button"
+                        className={css.action}
+                        aria-label={t('queue.save')}
+                        disabled={busy !== null || editing.text.trim() === ''}
+                        onClick={() => { void saveEdit() }}
+                      >
+                        <IconCheckOutlineRegular size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip portal label={t('queue.cancelEdit')} side="bottom" delayMs={500}>
+                      <button
+                        type="button"
+                        className={css.action}
+                        aria-label={t('queue.cancelEdit')}
+                        disabled={busy !== null}
+                        onClick={() => { setEditing(null) }}
+                      >
+                        <IconCloseOutlineRegular size={14} />
+                      </button>
+                    </Tooltip>
+                  </>
+                )
+                : (
+                  <>
+                    <Tooltip portal label={t('queue.edit')} side="bottom" delayMs={500} disabled={text === null}>
+                      <button
+                        type="button"
+                        className={css.action}
+                        aria-label={t('queue.edit')}
+                        title={editHint}
+                        disabled={busy !== null || text === null}
+                        onClick={() => {
+                          if (text !== null) setEditing({ id: row.id, text, original: text })
+                        }}
+                      >
+                        <IconEditOutlineRegular size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip portal label={t('queue.remove')} side="bottom" delayMs={500}>
+                      <button
+                        type="button"
+                        className={css.action}
+                        aria-label={t('queue.remove')}
+                        disabled={busy !== null}
+                        onClick={() => {
+                          void applyAction(
+                            row.id,
+                            { kind: 'remove' },
+                            t('queue.removeFailed'),
+                          )
+                        }}
+                      >
+                        <IconTrashOutlineRegular size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip portal label={t('queue.steer')} side="bottom" delayMs={500} disabled={!running}>
+                      <button
+                        type="button"
+                        className={css.action}
+                        aria-label={t('queue.steer')}
+                        title={steerHint}
+                        disabled={busy !== null || !running}
+                        onClick={() => {
+                          void applyAction(
+                            row.id,
+                            { kind: 'steer' },
+                            t('queue.steerFailed'),
+                          )
+                        }}
+                      >
+                        <IconSendOutlineRegular />
+                      </button>
+                    </Tooltip>
+                  </>
+                )}
+            </div>}
+          </QueuePanelRow>
+        )
+      })}
+      {listVisible && pendingQueue.map((submission) => {
+        return (
+          <QueuePanelRow key={submission.requestId} className={css.pendingRow} single={rowCount === 1} data-submission-echo="">
+            {submission.attachments.length > 0 && (
+              <span className={css.attachments}>
+                {submission.attachments.map((attachment, index) => attachment.type === 'image'
                   ? (
-                    <InlineEditor
-                      value={editing.text}
-                      label={t('queue.edit')}
-                      onChange={changeEdit}
-                      onSave={commitEdit}
-                      onCancel={cancelEdit}
+                    <img
+                      key={`${attachment.value.previewUrl}:${index}`}
+                      className={css.thumb}
+                      src={attachment.value.previewUrl}
+                      alt={t('queue.image')}
                     />
                   )
                   : (
-                    <>
-                      {attachments.length > 0 && (
-                        <span className={css.attachments}>
-                          {attachments.map((item, index) => item.type === 'image'
-                            ? (
-                              <QueueThumb
-                                key={`${item.attachment.attachmentId}:${index}`}
-                                attachment={item.attachment}
-                                loadImage={loadImage}
-                                label={t('queue.image')}
-                              />
-                            )
-                            : (
-                              <QueueFile
-                                key={`${item.attachment.attachmentId}:${item.attachment.name}:${index}`}
-                                attachment={item.attachment}
-                                label={t('queue.file', { name: item.attachment.name })}
-                              />
-                            ))}
-                        </span>
-                      )}
-                      <span className={css.preview}>{renderFactorySlot('conversation.user.text', {
-                        text: extractTextContent(row.content),
-                        facts: QUEUE_TEXT_FACTS,
-                        interactive: false, ellipsis: true,
-                      })}</span>
-                    </>
-                  )}
-                {queueMutable && <div className={css.actions}>
-                  {editing?.id === row.id
-                    ? (
-                      <>
-                        <Tooltip portal label={t('queue.save')} side="bottom" delayMs={500}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.save')}
-                            disabled={busy !== null || editing.text.trim() === ''}
-                            onClick={() => { void saveEdit() }}
-                          >
-                            <IconCheckOutlineRegular size={14} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip portal label={t('queue.cancelEdit')} side="bottom" delayMs={500}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.cancelEdit')}
-                            disabled={busy !== null}
-                            onClick={() => { setEditing(null) }}
-                          >
-                            <IconCloseOutlineRegular size={14} />
-                          </button>
-                        </Tooltip>
-                      </>
-                    )
-                    : (
-                      <>
-                        <Tooltip portal label={t('queue.edit')} side="bottom" delayMs={500} disabled={text === null}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.edit')}
-                            title={editHint}
-                            disabled={busy !== null || text === null}
-                            onClick={() => {
-                              if (text !== null) setEditing({ id: row.id, text, original: text })
-                            }}
-                          >
-                            <IconEditOutlineRegular size={14} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip portal label={t('queue.remove')} side="bottom" delayMs={500}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.remove')}
-                            disabled={busy !== null}
-                            onClick={() => {
-                              void applyAction(
-                                row.id,
-                                { kind: 'remove' },
-                                t('queue.removeFailed'),
-                              )
-                            }}
-                          >
-                            <IconTrashOutlineRegular size={14} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip portal label={t('queue.steer')} side="bottom" delayMs={500} disabled={!running}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.steer')}
-                            title={steerHint}
-                            disabled={busy !== null || !running}
-                            onClick={() => {
-                              void applyAction(
-                                row.id,
-                                { kind: 'steer' },
-                                t('queue.steerFailed'),
-                              )
-                            }}
-                          >
-                            <IconSendOutlineRegular />
-                          </button>
-                        </Tooltip>
-                      </>
-                    )}
-                </div>}
-              </li>
-            )
-          })}
-          {listVisible && pendingQueue.map((submission) => {
-            return (
-              <li key={submission.requestId} className={`${css.row} ${css.pendingRow}`} data-submission-echo="">
-                {rowCount === 1 && <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>}
-                {submission.attachments.length > 0 && (
-                  <span className={css.attachments}>
-                    {submission.attachments.map((attachment, index) => attachment.type === 'image'
-                      ? (
-                        <img
-                          key={`${attachment.value.previewUrl}:${index}`}
-                          className={css.thumb}
-                          src={attachment.value.previewUrl}
-                          alt={t('queue.image')}
-                        />
-                      )
-                      : (
-                        <QueueFile
-                          key={`${attachment.value.attachmentId}:${attachment.value.name}:${index}`}
-                          attachment={attachment.value}
-                          label={t('queue.file', { name: attachment.value.name })}
-                        />
-                      ))}
-                  </span>
-                )}
-                <span className={css.preview}>{renderFactorySlot('conversation.user.text', {
-                  text: submission.text,
-                  facts: QUEUE_TEXT_FACTS,
-                  interactive: false, ellipsis: true,
-                })}</span>
-                <span className={css.status} role="status">{t('queue.sending')}</span>
-                {queueMutable && <div className={css.actions}>
-                  <button
-                    type="button"
-                    className={css.action}
-                    aria-label={t('queue.edit')}
-                    title={t('queue.sending')}
-                    disabled
-                  >
-                    <IconEditOutlineRegular size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={css.action}
-                    aria-label={t('queue.remove')}
-                    title={t('queue.sending')}
-                    disabled
-                  >
-                    <IconTrashOutlineRegular size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={css.action}
-                    aria-label={t('queue.steer')}
-                    title={t('queue.sending')}
-                    disabled
-                  >
-                    <IconSendOutlineRegular />
-                  </button>
-                </div>}
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-    </div>
+                    <QueueFile
+                      key={`${attachment.value.attachmentId}:${attachment.value.name}:${index}`}
+                      attachment={attachment.value}
+                      label={t('queue.file', { name: attachment.value.name })}
+                    />
+                  ))}
+              </span>
+            )}
+            <span className={css.preview}>{renderFactorySlot('conversation.user.text', {
+              text: submission.text,
+              facts: QUEUE_TEXT_FACTS,
+              interactive: false, ellipsis: true,
+            })}</span>
+            <span className={css.status} role="status">{t('queue.sending')}</span>
+            {queueMutable && <div className={css.actions}>
+              <button
+                type="button"
+                className={css.action}
+                aria-label={t('queue.edit')}
+                title={t('queue.sending')}
+                disabled
+              >
+                <IconEditOutlineRegular size={14} />
+              </button>
+              <button
+                type="button"
+                className={css.action}
+                aria-label={t('queue.remove')}
+                title={t('queue.sending')}
+                disabled
+              >
+                <IconTrashOutlineRegular size={14} />
+              </button>
+              <button
+                type="button"
+                className={css.action}
+                aria-label={t('queue.steer')}
+                title={t('queue.sending')}
+                disabled
+              >
+                <IconSendOutlineRegular />
+              </button>
+            </div>}
+          </QueuePanelRow>
+        )
+      })}
+    </QueuePanel>
   )
 }
 

@@ -1,6 +1,15 @@
+import { questionPanelLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /** Product copy for the Codex profile. Protocol values keep their server display names. */
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+/** English labels for the Codex profile. */
 export const en = {
+  ...questionPanelLabels.en,
+  brand: 'Codex', chatgpt: 'ChatGPT', rootHint: '/path/to/project',
+  busyEnter: 'Enter during a turn', queue: 'Queue for next turn', queued: 'Queued messages', startQueued: 'Start queued message',
+  planUnavailable: 'Plan mode can be changed between turns when offered by Codex.',
+  planOffAttachments: 'Remove attachments before exiting Plan mode.',
+  subagents: 'Subagents', parentChat: 'Parent chat', agent: 'Subagent', childInput: 'Send instructions from the parent chat.',
+  exitPlan: 'Exit Plan mode', exitPlanFailed: 'Could not exit Plan mode', clearSearch: 'Clear search',
   options: 'Composer options', mode: 'Mode', skill: 'Skill', selectSkill: 'Choose a skill', reviewWork: 'Review uncommitted changes', tokens: 'Last turn tokens',
   yes: 'Yes', no: 'No', readOnly: 'This chat is open for reading only.',
   signIn: 'Sign in to Codex', deviceCode: 'Enter this code', verify: 'Open verification page', newChat: 'New chat', newProject: 'Add project', projects: 'Projects', chats: 'Chats', archived: 'Archived chats',
@@ -17,11 +26,19 @@ export const en = {
   approve: 'Allow once', session: 'Allow for session', decline: 'Decline', grant: 'Grant for this turn', reply: 'Submit answer',
   approveChanges: 'Allow these file changes?', approveCommand: 'Allow this command?', approvePermissions: 'Grant these permissions?',
   network: 'Network access', answer: 'Answer', other: 'Other', review: 'Review request', reviewDetails: 'Request details',
-  proposal: 'Apply this rule', content: 'Response (JSON)', openLink: 'Open link', attach: 'Attach image', remove: 'Remove image',
+  proposal: 'Apply this rule', content: 'Response (JSON)', openLink: 'Open link', attach: 'Attach image', remove: 'Remove',
   interrupted: 'Interrupted', failed: 'Failed', unavailable: 'Unavailable', archiveHint: 'Restore this chat to continue.',
   projectless: 'Start a chat', account: 'Account', retry: 'Retry', noModels: 'No models available',
 }
+/** Simplified Chinese labels for the Codex profile. */
 export const zh: typeof en = {
+  ...questionPanelLabels.zh,
+  brand: 'Codex', chatgpt: 'ChatGPT', rootHint: '/项目路径',
+  busyEnter: '运行中按回车', queue: '排队到下一轮', queued: '排队消息', startQueued: '开始排队消息',
+  planUnavailable: '仅在两轮对话之间且 Codex 提供计划模式时可切换。',
+  planOffAttachments: '请在退出计划模式前移除附件。',
+  subagents: '子代理', parentChat: '上级对话', agent: '子代理', childInput: '请在上级对话中发送指令。',
+  exitPlan: '退出计划模式', exitPlanFailed: '未能退出计划模式', clearSearch: '清除搜索',
   options: '输入选项', mode: '模式', skill: '技能', selectSkill: '选择技能', reviewWork: '审查未提交的更改', tokens: '上一轮词元',
   yes: '是', no: '否', readOnly: '此对话以只读方式打开。',
   signIn: '登录 Codex', deviceCode: '输入此验证码', verify: '打开验证页面', newChat: '新对话', newProject: '添加项目', projects: '项目', chats: '对话', archived: '已归档对话',
@@ -38,11 +55,12 @@ export const zh: typeof en = {
   approve: '允许一次', session: '本次会话允许', decline: '拒绝', grant: '本轮授权', reply: '提交答案',
   approveChanges: '允许这些文件更改？', approveCommand: '允许此命令？', approvePermissions: '授予这些权限？',
   network: '网络访问', answer: '回答', other: '其他', review: '审查请求', reviewDetails: '请求详情',
-  proposal: '应用此规则', content: '响应（JSON）', openLink: '打开链接', attach: '附加图片', remove: '移除图片',
+  proposal: '应用此规则', content: '响应（JSON）', openLink: '打开链接', attach: '附加图片', remove: '移除',
   interrupted: '已中断', failed: '失败', unavailable: '不可用', archiveHint: '恢复对话以继续。', projectless: '开始对话',
   account: '账号', retry: '重试', noModels: '无可用模型',
 }
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { codex: keyof typeof en }
 }
+/** Typed translator bound to the Codex locale namespace. */
 export type Translate = TranslateNS<'codex'>

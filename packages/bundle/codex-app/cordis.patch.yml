@@ -10,4 +10,4 @@
     - id: codex-app
       name: '@deepseek-ai/dsh-codex-app'
       config:
-        socketPath: !!js process.env.DSH_CODEX_SOCKET ?? ''
+        socketPath: !!js process.env.CODEX_UNIX_SOCKET ?? process.env.DSH_CODEX_SOCKET ?? ''

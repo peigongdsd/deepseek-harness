@@ -148,3 +148,15 @@ export type { MarkdownMenuTarget } from './markdown/MarkdownDelegate.tsx'
 
 /** Browser plugin body of the `immediately` row, which registers nothing; other bundles require the exports of this module. */
 export function apply(): void {}
+
+export { QuestionPanel, parseRecommendedLabel } from './QuestionPanel.tsx'
+export type { QuestionPanelKey, QuestionPanelProps } from './QuestionPanel.tsx'
+export { PlanModeChip } from './PlanModeChip.tsx'
+export { ComposerAction } from './ComposerAction.tsx'
+export { ReadOnlyComposer } from './ReadOnlyComposer.tsx'
+export { SubagentRow } from './SubagentRow.tsx'
+export { SearchField } from './SearchField.tsx'
+export { questionPanelLabels } from './locales/question-panel.ts'
+export { ModelPickerTrigger } from './ModelPickerTrigger.tsx'
+export { QueuePanel, QueuePanelRow } from './QueuePanel.tsx'
+export { resolveSubmitMode, type ComposerDelivery } from './composer-delivery.ts'

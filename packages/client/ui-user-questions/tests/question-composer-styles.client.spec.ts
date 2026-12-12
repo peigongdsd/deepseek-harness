@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const stylesheet = readFileSync(
-  fileURLToPath(new URL('../src/client/QuestionComposer.module.css', import.meta.url)),
+  fileURLToPath(new URL('../../ui-primitives/src/client/QuestionPanel.module.css', import.meta.url)),
   'utf8',
 ).replace(/\/\*[\s\S]*?\*\//g, ' ')
 

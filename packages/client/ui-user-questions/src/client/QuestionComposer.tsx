@@ -1,20 +1,12 @@
-import {
-  useCallback, useEffect, useId, useMemo, useRef, useState,
-  type ChangeEvent, type FocusEvent, type KeyboardEvent, type RefObject,
-} from 'react'
-import clsx from 'clsx'
-import {
-  Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
-  IconChevronRightOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
-  IconEditOutlineRegular, MarkdownText, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { QuestionPanel, parseRecommendedLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
+export { parseRecommendedLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { planReviewOf, type QuestionAnswer, type QuestionCardSnapshot, type QuestionComposerProps } from './contract/slots.ts'
 import type { PendingQuestion } from './contract/slots.ts'
 import type { AskUserQuestionAnswerItem } from '@deepseek-ai/dsh-user-questions/types'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
 import { answerBlockText } from './question-reply.ts'
-import css from './QuestionComposer.module.css'
 
 /**
  * Displayed feedback: validation feedback is stored as a dictionary KEY and
@@ -27,28 +19,6 @@ type Feedback = { key: 'error.incomplete' | 'error.unanswered' | 'error.unavaila
 /** A removed card can remain mounted until the composer seat updates. */
 const REMOVED_CARD: QuestionCardSnapshot = {
   state: 'open', waitState: 'counting', countdown: undefined, channel: 'none', closed: true,
-}
-
-/** Long copy the user expanded on one question: the question itself or an option description by index. */
-interface ExpandedCopy {
-  /** Index of the question the expansions belong to. */
-  readonly index: number
-  /** Expanded copy of that question: `'question'` or an option index. */
-  readonly copies: ReadonlySet<'question' | number>
-}
-
-const NOTHING_EXPANDED: ExpandedCopy['copies'] = new Set()
-
-/**
- * Split the conventional recommendation suffix from an option label.
- * @param label - Original option label.
- * @returns Label without the suffix, which is also the submitted answer value, plus recommendation state.
- */
-export function parseRecommendedLabel(label: string): { label: string; recommended: boolean } {
-  const suffix = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i
-  return suffix.test(label)
-    ? { label: label.replace(suffix, ''), recommended: true }
-    : { label, recommended: false }
 }
 
 /**
@@ -112,124 +82,6 @@ function isQuestionDraftProgress(value: unknown, questionCount: number): value i
     return Array.isArray(draft.selected) && draft.selected.every((label: unknown) => typeof label === 'string')
       && typeof draft.custom === 'string' && typeof draft.skipped === 'boolean'
   })
-}
-
-/** Return whether a text-field key event belongs to an active IME composition. */
-function isComposing(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
-  // keyCode 229 is the legacy IME-composition signal engines emit without isComposing.
-  return event.nativeEvent.isComposing || Reflect.get(event.nativeEvent, 'keyCode') === 229
-}
-
-/** The free-text answer field shared by both question variants. */
-interface AnswerFieldProps {
-  /** Visual variant: the custom row's inline column or the optionless question's framed block. */
-  variant: 'inline' | 'block'
-  /** Current draft text. */
-  value: string
-  /** Empty-field prompt. */
-  placeholder: string
-  /** Whether a submission in flight has frozen the field. */
-  disabled: boolean
-  /** Whether this field takes focus on mount. */
-  autoFocus?: boolean
-  /** Called when the field takes focus. */
-  onFocus?: () => void
-  /** Called with each edit of the draft. */
-  onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
-  /** Called with each key press, before the browser's own handling. */
-  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
-}
-
-/**
- * The custom answer field of one question, bound to the index its focus marker records.
- * @param props - the question index, the answered-question marker, and the field's own inputs.
- * @returns The mirrored field of that question.
- */
-function CustomAnswerField({ index, answered, ...field }: Omit<AnswerFieldProps, 'onFocus'> & {
-  readonly index: number
-  readonly answered: RefObject<Set<number>>
-}) {
-  const markAnswered = useCallback((): void => { answered.current.add(index) }, [answered, index])
-  return <AnswerField {...field} onFocus={markAnswered} />
-}
-
-/**
- * Auto-growing free-text answer: a textarea, so a long answer soft-wraps and
- * Shift+Enter breaks a line, over a hidden mirror that owns the height.
- *
- * The mirror renders the draft plus a trailing newline in normal flow and so
- * sizes the grid row (counting rows by '\n' cannot see soft wraps); the
- * textarea shares that one cell and stretches to it, and `rows={1}` keeps the
- * control's own intrinsic height out of the row sizing so the mirror alone
- * decides. Past the mirror's cap the textarea scrolls itself — it is the only
- * scrollport in the stack, there being no second glyph layer to keep aligned.
- * Mirror and textarea MUST share font, line-height, padding and wrapping rules
- * or the two heights diverge.
- *
- * @param props - visual variant, draft text, and the field's event handlers.
- * @returns The mirrored auto-growing field.
- */
-function AnswerField(props: AnswerFieldProps) {
-  return (
-    <div className={clsx(css.field, props.variant === 'inline' ? css.customInline : css.customBlock)}>
-      <div aria-hidden className={css.fieldMirror}>{`${props.value}\n`}</div>
-      <textarea
-        autoFocus={props.autoFocus}
-        className={css.fieldInput}
-        value={props.value}
-        disabled={props.disabled}
-        rows={1}
-        placeholder={props.placeholder}
-        onFocus={props.onFocus}
-        onChange={props.onChange}
-        onKeyDown={props.onKeyDown}
-      />
-    </div>
-  )
-}
-
-/** The custom answer row of a question with options: its selection marker beside the free-text field. */
-function InlineAnswerRow({ custom, selectedCount, multiSelect, locked, onChange, onKeyDown, t }: {
-  readonly custom: string
-  readonly selectedCount: number
-  readonly multiSelect: boolean
-  readonly locked: boolean
-  readonly onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
-  readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
-  readonly t: QuestionFlowProps['t']
-}) {
-  return (
-    <div
-      className={clsx(
-        css.customRow,
-        custom !== '' && css.customRowActive,
-        !multiSelect && selectedCount > 0 && css.customRowYielded,
-      )}
-    >
-      {multiSelect
-        ? (
-          <span
-            className={clsx(css.checkbox, custom !== '' && css.checkboxChecked)}
-            aria-hidden="true"
-          >
-            {custom !== '' && <IconCheckOutlineRegular size={12} />}
-          </span>
-        )
-        : (
-          <span className={css.number} aria-hidden="true">
-            <IconEditOutlineRegular size={12} />
-          </span>
-        )}
-      <AnswerField
-        variant="inline"
-        value={custom}
-        disabled={locked}
-        placeholder={t('custom.placeholder')}
-        onChange={onChange}
-        onKeyDown={onKeyDown}
-      />
-    </div>
-  )
 }
 
 /**
@@ -337,15 +189,10 @@ function movesAnswers(pending: PendingQuestion): boolean {
 }
 
 function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendToDraft }: QuestionFlowProps) {
-  const descriptionIdPrefix = useId()
   const questions = pending.questions
   // A read-only card built from a settled call's transcript: the same panel
   // over the recorded answers, with nothing left to submit.
   const review = pending.review
-  const markdownLabels = useMemo(() => ({
-    code: { copyLabel: t('copy'), copiedLabel: t('copied'), toolbarLabels: { codeLabel: t('codeBlock.title'), wrapLabel: t('codeBlock.wrap'), unwrapLabel: t('codeBlock.unwrap') } },
-    footnotes: t('markdown.footnotes'),
-  }), [t])
   const initialDrafts = useMemo<QuestionDraftAnswer[]>(() => {
     // Recorded answers echo the question ids rather than their order.
     const recorded = new Map((review ?? []).map(answer => [answer.id, answer]))
@@ -375,9 +222,6 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
   const [error, setError] = useState<Feedback | null>(null)
   const card = useQuestionCard(pending.key, snapshot => snapshot ?? REMOVED_CARD)
   const canSubmit = card.channel !== 'none'
-  // The answer surface freezes while a submission is in flight, and for good on
-  // a review card: its call has already settled.
-  const locked = busy !== null || review !== undefined
   // A waterfall submission is only "sent": the gateway drops an outcome that
   // arrives after another Client settled the event, without telling anyone.
   // The draft therefore survives until the projection closes the card, and a
@@ -417,45 +261,19 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
   // close the panel and reopen it from the tool call row, and a timer that died
   // with the mount would leave the tool call waiting past its deadline.
   const countdown = card.countdown
-  // Collapsed to the header strip so the conversation above stays readable
-  // while the user decides; answer drafts live in the Session store above.
-  const [minimized, setMinimized] = useState(false)
-  // The free-form textarea autofocuses on first presentation; re-expanding a
-  // collapsed question must not steal focus from the expand toggle back into
-  // the input, so focus is granted once per question index.
-  const focusedQuestions = useRef(new Set<number>())
   const answerSurface = useRef<HTMLDivElement>(null)
   // Every navigation write stays in bounds and drafts mirrors questions 1:1.
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const question = questions[index]!
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const draft = drafts[index]!
-  const hasOptions = (question.options?.length ?? 0) > 0
-  // CSS decides which copy is clipped; only the user's expansions are state,
-  // and they apply only while their question is the one shown.
-  const [expandedCopy, setExpandedCopy] = useState<ExpandedCopy>({ index, copies: NOTHING_EXPANDED })
-  const expanded = expandedCopy.index === index ? expandedCopy.copies : NOTHING_EXPANDED
-
-  const questionToggleLabel = t(expanded.has('question') ? 'text.collapse' : 'text.expand')
-
-  const toggleCopy = (copy: 'question' | number): void => {
-    const copies = new Set(expanded)
-    if (!copies.delete(copy)) copies.add(copy)
-    setExpandedCopy({ index, copies })
-  }
-
   const replaceProgress = useCallback((nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
-    if (nextIndex !== index) {
-      // Another question starts at its top with its long copy collapsed.
-      if (answerSurface.current !== null) answerSurface.current.scrollTop = 0
-      setExpandedCopy({ index: nextIndex, copies: NOTHING_EXPANDED })
-    }
     actions.replace(pending.key, {
       index: nextIndex,
       drafts: nextDrafts,
       ...(waitDisposition.current === undefined ? {} : { wait: waitDisposition.current }),
     })
-  }, [actions, index, pending.key])
+  }, [actions, pending.key])
 
   const takeTime = useCallback((): void => {
     waitDisposition.current = 'waiting'
@@ -469,13 +287,13 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
     pending.engage()
   }, [pending])
 
-  const focusAnswerSurface = (event: FocusEvent<HTMLDivElement>): void => {
+  const focusAnswerSurface = useCallback((event: FocusEvent<HTMLDivElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget)) pending.holdFocus()
-  }
+  }, [pending])
 
-  const blurAnswerSurface = (event: FocusEvent<HTMLDivElement>): void => {
+  const blurAnswerSurface = useCallback((event: FocusEvent<HTMLDivElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget)) pending.releaseFocus()
-  }
+  }, [pending])
 
   useEffect(() => {
     const release = (): void => { pending.releaseFocus() }
@@ -530,7 +348,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
     setError(null)
   }, [drafts, engage, index, replaceProgress])
 
-  const choose = (label: string): void => {
+  const choose = useCallback((label: string): void => {
     updateDraft((current) => {
       if (question.multiSelect === true) {
         const selected = current.selected.includes(label)
@@ -540,7 +358,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
       }
       return { selected: [label], custom: '', skipped: false }
     }, question.multiSelect !== true && index < questions.length - 1 ? index + 1 : index)
-  }
+  }, [index, question.multiSelect, questions.length, updateDraft])
 
   const answered = useCallback(
     (item: QuestionDraftAnswer): boolean => item.selected.length > 0 || item.custom.trim() !== '',
@@ -600,8 +418,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
   // Shared by the inline custom field and the optionless one: a multi-select
   // draft retains checked labels, while a single-select custom answer replaces
   // its selection. Enter continues the flow, Shift+Enter breaks a line.
-  const draftCustom = useCallback((event: ChangeEvent<HTMLTextAreaElement>): void => {
-    const value = event.target.value
+  const draftCustom = useCallback((value: string): void => {
     updateDraft(current => ({
       ...current,
       selected: question.multiSelect === true ? current.selected : [],
@@ -609,12 +426,6 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
       skipped: false,
     }))
   }, [question.multiSelect, updateDraft])
-
-  const continueFromCustom = useCallback((event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return
-    event.preventDefault()
-    continueFlow()
-  }, [continueFlow])
 
   const skipQuestion = useCallback((): void => {
     engage()
@@ -629,242 +440,23 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
     submitDrafts(nextDrafts)
   }, [drafts, engage, index, questions.length, replaceProgress, submitDrafts])
 
-  return (
-    <div className={css.frame} data-question-key={pending.key}>
-      <section
-        className={clsx(css.card, minimized && css.cardMinimized)}
-        aria-labelledby={`question-${pending.key}-${String(index)}`}
-      >
-        <header className={css.header}>
-          {(question.header !== undefined || minimized) && (
-            <div className={css.headingBlock}>
-              {question.header !== undefined && <div className={css.eyebrow}>{question.header}</div>}
-              {minimized && (
-                <h2 className={css.title} id={`question-${pending.key}-${String(index)}`}>
-                  {question.question}
-                </h2>
-              )}
-            </div>
-          )}
-          <div className={css.headerActions}>
-            {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
-              <span className={css.waitStatus}>
-                {t(countdown.running ? 'wait.countdown' : 'wait.paused', {
-                  seconds: Math.ceil(countdown.remainingMs / 1000),
-                })}
-              </span>
-            )}
-            {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
-              <Button variant="outline" className={css.waitButton} onClick={takeTime}>
-                {t('wait.takeTime')}
-              </Button>
-            )}
-            {card.state === 'continued' && <span className={css.waitStatus}>{t('wait.continued')}</span>}
-            {/* A held or frozen countdown says so; a request that never carried
-                one waits silently, as the blocking question always has. */}
-            {countdown !== undefined && (card.waitState === 'waiting' || card.waitState === 'editing') && (
-              <span className={css.waitStatus}>{t('wait.held')}</span>
-            )}
-            {review !== undefined && <span className={css.waitStatus}>{t('review.status')}</span>}
-            <button
-              type="button" className={css.iconButton}
-              aria-label={t(minimized ? 'nav.maximize' : 'nav.minimize')}
-              title={t(minimized ? 'nav.maximize' : 'nav.minimize')}
-              aria-expanded={!minimized}
-              disabled={busy !== null}
-              onClick={() => { setMinimized(current => !current) }}
-            >
-              {minimized ? <IconChevronUpOutlineRegular size={18} /> : <IconChevronDownOutlineRegular size={18} />}
-            </button>
-            <button
-              type="button" className={css.iconButton}
-              aria-label={t(pending.dismissal === 'hide' ? 'nav.close' : 'nav.cancel')}
-              title={t(pending.dismissal === 'hide' ? 'nav.close' : 'nav.cancel')}
-              disabled={busy !== null} onClick={dismissFlow}
-            >
-              <IconCloseOutlineRegular size={15} />
-            </button>
-          </div>
-        </header>
+  const submit = useCallback(() => submitDrafts(drafts), [drafts, submitDrafts])
+  const goToPage = useCallback((i: number) => {
+    replaceProgress(i, drafts)
+    setError(null)
+  }, [drafts, replaceProgress])
 
-        {!minimized && (
-          <>
-            <div
-              ref={answerSurface}
-              className={css.body}
-              data-question-scroll
-              onFocusCapture={focusAnswerSurface}
-              onBlurCapture={blurAnswerSurface}
-            >
-              <div className={css.questionTitle} data-expanded={expanded.has('question') || undefined}>
-                <h2
-                  className={clsx(css.title, css.titlePreview)}
-                  id={`question-${pending.key}-${String(index)}`}
-                >
-                  {question.question}
-                </h2>
-                <Tooltip label={questionToggleLabel} side="top" portal>
-                  <button
-                    type="button"
-                    className={clsx(css.iconButton, css.copyToggle, css.questionToggle)}
-                    aria-label={questionToggleLabel}
-                    aria-expanded={expanded.has('question')}
-                    aria-controls={`question-${pending.key}-${String(index)}`}
-                    aria-describedby={`question-${pending.key}-${String(index)}`}
-                    onClick={() => { toggleCopy('question') }}
-                  >
-                    {expanded.has('question') ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-                  </button>
-                </Tooltip>
-              </div>
-              {question.detail !== undefined && (
-                <div className={css.detail}><MarkdownText text={question.detail} labels={markdownLabels} /></div>
-              )}
-              <div className={css.options} role={question.multiSelect === true ? 'group' : 'radiogroup'}>
-                {(question.options ?? []).map((option, optionIndex) => {
-                  const selected = draft.selected.includes(option.label)
-                  const display = parseRecommendedLabel(option.label)
-                  const hasDescription = option.description !== undefined && option.description.trim() !== ''
-                  const descriptionExpanded = expanded.has(optionIndex)
-                  const descriptionToggleLabel = t(descriptionExpanded ? 'text.collapse' : 'text.expand')
-                  const descriptionId = `${descriptionIdPrefix}-question-${String(index)}-option-${String(optionIndex)}-description`
-                  return (
-                    <div
-                      key={`${option.label}-${String(optionIndex)}`}
-                      className={clsx(
-                        css.optionRow,
-                        !locked && css.optionRowInteractive,
-                        selected && question.multiSelect !== true && css.optionSelected,
-                      )}
-                      data-option-row
-                      data-expanded={descriptionExpanded || undefined}
-                    >
-                      <button
-                        type="button"
-                        className={css.option}
-                        role={question.multiSelect === true ? 'checkbox' : 'radio'}
-                        aria-checked={selected}
-                        aria-label={display.label}
-                        aria-describedby={hasDescription ? descriptionId : undefined}
-                        disabled={locked}
-                        onClick={() => { choose(option.label) }}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'Enter') return
-                          event.preventDefault()
-                          submitDrafts(drafts)
-                        }}
-                      >
-                        {question.multiSelect === true
-                          ? (
-                            <span className={clsx(css.checkbox, selected && css.checkboxChecked)} aria-hidden="true">
-                              {selected && <IconCheckOutlineRegular size={12} />}
-                            </span>
-                          )
-                          : <span className={css.number}>{optionIndex + 1}</span>}
-                        <span className={css.optionCopy}>
-                          <span className={css.optionLine} data-option-line>
-                            <span className={css.optionLabel}>{display.label}</span>
-                            {display.recommended && (
-                              <span className={css.badge}>{t('option.recommended')}</span>
-                            )}
-                          </span>
-                          {hasDescription && (
-                            <span id={descriptionId} className={css.description} data-option-description>
-                              {option.description}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                      {hasDescription && (
-                        <Tooltip label={descriptionToggleLabel} side="top" portal>
-                          <button
-                            type="button"
-                            className={clsx(css.iconButton, css.copyToggle, css.descriptionToggle)}
-                            aria-label={descriptionToggleLabel}
-                            aria-expanded={descriptionExpanded}
-                            aria-controls={descriptionId}
-                            aria-describedby={descriptionId}
-                            onClick={() => { toggleCopy(optionIndex) }}
-                          >
-                            {descriptionExpanded ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-                          </button>
-                        </Tooltip>
-                      )}
-                    </div>
-                  )
-                })}
-
-                {review !== undefined && draft.skipped && (
-                  <p className={css.reviewNote}>{t('review.skipped')}</p>
-                )}
-
-                {/* A review card keeps the free-text field only when the
-                    recorded answer used it; an empty disabled box with a
-                    placeholder would read as somewhere to type. */}
-                {(review === undefined || draft.custom !== '') && (hasOptions
-                  ? <InlineAnswerRow custom={draft.custom} selectedCount={draft.selected.length}
-                    multiSelect={question.multiSelect === true} locked={locked} onChange={draftCustom}
-                    onKeyDown={continueFromCustom} t={t} />
-                  : (
-                    <CustomAnswerField
-                      // A missing countdown does not imply an indefinite request:
-                      // a timed request can still be awaiting its claim's first frame.
-                      autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
-                      index={index}
-                      answered={focusedQuestions}
-                      variant="block"
-                      value={draft.custom}
-                      disabled={locked}
-                      placeholder={t('custom.placeholder')}
-                      onChange={draftCustom}
-                      onKeyDown={continueFromCustom}
-                    />
-                  ))}
-              </div>
-            </div>
-
-            <footer className={css.footer}>
-              <div className={css.pager}>
-                <button
-                  type="button" className={css.iconButton} aria-label={t('nav.prev')}
-                  disabled={index === 0 || busy !== null}
-                  onClick={() => { replaceProgress(index - 1, drafts); setError(null) }}
-                >
-                  <IconChevronLeftOutlineRegular />
-                </button>
-                <span className={css.progress}>{index + 1} / {questions.length}</span>
-                <button
-                  type="button" className={css.iconButton} aria-label={t('nav.next')}
-                  disabled={index === questions.length - 1 || busy !== null}
-                  onClick={() => { replaceProgress(index + 1, drafts); setError(null) }}
-                >
-                  <IconChevronRightOutlineRegular />
-                </button>
-              </div>
-              <div className={css.feedback} role="status">
-                {error === null ? null : 'key' in error ? t(error.key) : error.text}
-              </div>
-              {/* A review card has nothing to send: the pager alone walks the record. */}
-              {review === undefined && (
-                <div className={css.footerActions}>
-                  <Button variant="outline" disabled={busy !== null} onClick={skipQuestion}>
-                    {t('action.skip')}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    disabled={busy !== null || !answered(draft) || (index === questions.length - 1 && !canSubmit)}
-                    onClick={continueFlow}
-                  >
-                    {busy === 'answer'
-                      ? t('submitting')
-                      : index === questions.length - 1 ? t('submit') : t('action.next')}
-                  </Button>
-                </div>
-              )}
-            </footer>
-          </>
-        )}
-      </section>
-    </div>
-  )
+  const counting = countdown !== undefined && ['counting', 'focused'].includes(card.waitState)
+  const status = counting ? t(countdown.running ? 'wait.countdown' : 'wait.paused', { seconds: Math.ceil(countdown.remainingMs / 1000) })
+    : card.state === 'continued' ? t('wait.continued')
+      : countdown && (card.waitState === 'waiting' || card.waitState === 'editing') ? t('wait.held')
+        : review ? t('review.status') : undefined
+  return <QuestionPanel requestKey={pending.key} question={question} index={index} count={questions.length}
+    draft={draft} answered={answered(draft)} canSubmit={canSubmit} t={t} review={review !== undefined}
+    status={status} takeTime={counting ? takeTime : undefined} busy={busy} autoFocus={countdown === undefined}
+    bodyRef={answerSurface} onFocusCapture={focusAnswerSurface} onBlurCapture={blurAnswerSurface}
+    dismiss={{ label: t(pending.dismissal === 'hide' ? 'nav.close' : 'nav.cancel'), action: dismissFlow }}
+    error={error === null ? null : 'key' in error ? t(error.key) : error.text}
+    onChoose={choose} onCustom={draftCustom} onNext={continueFlow} onSubmit={submit}
+    onSkip={skipQuestion} onPage={goToPage} />
 }

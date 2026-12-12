@@ -15,6 +15,7 @@ interface Injected {
   toggleSidebar: () => void
   hooks: { codex: Workspace; navigation: Workspace['navigation'] }
 }
+/** The common workspace, store hooks and locale injected into both DSH slots. */
 export type PanelProps = InjectFace<Injected> & PropsLocale<'codex'>
 
 /** Mount one native client per browser and dispose it with its plugin scope. */

@@ -676,6 +676,11 @@ window.__ModuleLoader__={
   return rows
 }
 
+interface BrowserProfile {
+  /** Browser entry packages to load with their dependencies. Omit to serve all active client plugins. */
+  browserRoots?: string[]
+}
+
 /**
  * The web plugin table service: incremental `dsh.client` scan + wire composition
  * + bundle and package-asset route + index injection rows. Construction runs
@@ -711,7 +716,7 @@ export class ClientModuleRegistry extends Service {
    * @param ctx - plugin context carrying Loader and an optional Web carrier.
    * @param profile - optional root packages for a dedicated browser application.
    */
-  constructor(ctx: Context, private readonly profile: { browserRoots?: string[] } = {}) {
+  constructor(ctx: Context, private readonly profile: BrowserProfile = {}) {
     super(ctx, 'clientModules')
     const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
     // The client build fixes this read into the built Host artifact.

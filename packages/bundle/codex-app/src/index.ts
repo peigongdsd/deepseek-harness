@@ -7,7 +7,11 @@ import { tunnel } from './tunnel.ts'
 
 export const name = 'codex-app'
 export const inject = ['webServer']
-export interface Config { socketPath: string }
+/** Transport settings for the owner-only Codex endpoint. */
+export interface Config {
+  /** Absolute path to the Unix WebSocket of the existing Codex app-server. */
+  socketPath: string
+}
 export const Config: z<Config> = z.object({ socketPath: z.string().required() })
 
 /**
@@ -16,7 +20,7 @@ export const Config: z<Config> = z.object({ socketPath: z.string().required() })
  * @param config - Local socket selected by the operator.
  */
 export function apply(ctx: Context, config: Config): void {
-  if (!config.socketPath || !isAbsolute(config.socketPath)) throw new Error('Set DSH_CODEX_SOCKET to the absolute app-server socket path.')
+  if (!config.socketPath || !isAbsolute(config.socketPath)) throw new Error('Set CODEX_UNIX_SOCKET to the absolute app-server socket path.')
   ctx.effect(() => {
     const lifetime = new AbortController()
     const unregister = ctx.webServer.registerUpgrade({

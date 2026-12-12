@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
-import { IconPaperclipOutlineRegular, IconSendOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useRef, useState } from 'react'
+import { IconPaperclipOutlineRegular, ComposerAction, PlanModeChip, resolveSubmitMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { ModelPicker, type ModelChoice } from './ModelPicker.tsx'
 import type { PanelProps } from './index.ts'
-import type { BaseModeKind, BaseReasoningEffort, UserInput } from './protocol.generated.ts'
+import type { BaseModeKind, UserInput } from './protocol.generated.ts'
 import css from './style.module.css'
 
 interface Attachment { name: string; url: string }
@@ -33,18 +34,39 @@ export function Composer({ workspace, useCodex, t }: PanelProps) {
   const active = s.history.turns.some(turn => turn.status === 'inProgress')
   const blocked = s.connection !== 'ready' || s.loading || s.sending || s.readOnly || changing || attaching
     || !!(s.currentId && !s.thread) || s.thread?.canAcceptDirectInput === false
-  const settings = (fn: () => Promise<void>) => {
+  const hasInput = !!draft.text.trim() || draft.images.length > 0 || draft.skills.length > 0
+  const planActive = s.settings.collaborationMode?.mode === 'plan'
+  const settings = useCallback((fn: () => Promise<unknown>) => {
     setChanging(true)
     workspace.run(async () => { try { await fn() } finally { setChanging(false) } })
-  }
-  function submit() {
+  }, [workspace])
+  const [busyEnter, setBusyEnter] = useState<'queue' | 'steer'>('queue')
+  const changeModel = useCallback((update: ModelChoice) => settings(() => workspace.changeSettings(update)), [settings, workspace])
+  const exitPlan = useCallback(async () => { await workspace.changeMode('default'); return null }, [workspace])
+  const stop = useCallback(() => workspace.run(() => workspace.interrupt()), [workspace])
+  const submit = useCallback((accelerated = false) => {
     if (blocked || (!draft.text.trim() && !draft.images.length && !draft.skills.length)) return
-    const input: UserInput[] = draft.text.trim() ? [{ type: 'text', text: draft.text, text_elements: [] }] : []
+    const plan = /^\/plan(?:\s+([\s\S]*))?$/i.exec(draft.text.trim())
+    const text = plan ? (plan[1]?.trim() ?? '') : draft.text
+    if (plan && (active || !s.modes.some(m => m.mode === 'plan'))) {
+      workspace.report(new Error(t('planUnavailable')))
+      return
+    }
+    if (plan && text === 'off' && (draft.images.length || draft.skills.length)) {
+      workspace.report(new Error(t('planOffAttachments')))
+      return
+    }
+    const input: UserInput[] = text.trim() && !(plan && text === 'off')
+      ? [{ type: 'text', text, text_elements: [] }] : []
     input.push(...draft.skills)
     for (const image of draft.images) input.push({ type: 'image', url: image.url })
-    workspace.run(async () => {
+    settings(async () => {
+      if (plan) {
+        const stillHere = await workspace.changeMode(text === 'off' ? 'default' : 'plan')
+        if (!stillHere) return
+      }
       let sentKey = key
-      await workspace.send(input, (threadId) => {
+      if (input.length) await workspace.send(input, resolveSubmitMode(busyEnter, active, accelerated ? 'accelerated' : 'enter', true), (threadId) => {
         sentKey = threadId
         setDrafts((prev) => {
           const { [key]: original, ...remaining } = prev
@@ -57,7 +79,8 @@ export function Composer({ workspace, useCodex, t }: PanelProps) {
         return next
       })
     })
-  }
+  }, [active, blocked, busyEnter, draft, key, s.modes, settings, t, workspace])
+  const send = useCallback(() => submit(), [submit])
   return <form className={css.composer} onSubmit={(e) => { e.preventDefault(); submit() }}>
     {draft.skills.length > 0 && <div className={css.attachments}>{draft.skills.map(skill => <button key={skill.path} type="button"
       title={t('remove') + ' · ' + skill.name} onClick={() => write({ skills: draft.skills.filter(row => row.path !== skill.path) })}>
@@ -67,7 +90,7 @@ export function Composer({ workspace, useCodex, t }: PanelProps) {
         onClick={() => write({ images: draft.images.filter((_, n) => n !== i) })}><img src={img.url} alt={img.name} /> ×</button>)}</div>}
     <textarea rows={2} value={draft.text} placeholder={t('message')} aria-label={t('message')}
       onChange={e => write({ text: e.target.value })}
-      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(e.ctrlKey || e.metaKey) } }} />
     <div className={css.toolbar}>
       <input ref={picker} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" hidden
         onChange={(e) => {
@@ -84,29 +107,19 @@ export function Composer({ workspace, useCodex, t }: PanelProps) {
       {selected?.inputModalities.includes('image') && <button type="button" className={css.icon} aria-label={t('attach')} title={t('attach')}
         disabled={blocked} onClick={() => picker.current?.click()}><IconPaperclipOutlineRegular /></button>}
       <div className={css.pickers}>
-        <select aria-label={t('model')} title={t('model')} disabled={blocked || active}
-          value={s.settings.model || ''} onChange={(e) => {
-            const m = s.models.find(row => row.model === e.target.value)
-            if (m) settings(() => workspace.changeSettings({ model: m.model, effort: m.defaultReasoningEffort,
-              serviceTier: m.defaultServiceTier ?? null }))
-          }}>
-          {!s.settings.model && <option value="">{selected?.displayName ?? t('default')}</option>}
-          {s.settings.model && !selected && <option value={s.settings.model}>{s.settings.model}</option>}
-          {s.models.map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}
-        </select>
-        {!!selected?.supportedReasoningEfforts.length && <select title={t('effort')} aria-label={t('effort')} disabled={blocked || active}
-          value={s.settings.effort ?? selected.defaultReasoningEffort}
-          onChange={e => settings(() => workspace.changeSettings({ effort: e.target.value as BaseReasoningEffort }))}>
-          {selected.supportedReasoningEfforts.map(o =>
-            <option key={o.reasoningEffort} value={o.reasoningEffort} title={o.description}>{o.reasoningEffort}</option>)}
-        </select>}
-        {s.modes.length > 0 && <select title={t('mode')} aria-label={t('mode')} disabled={blocked || active}
+        <ModelPicker models={s.models} selected={selected} model={s.settings.model} effort={s.settings.effort}
+          disabled={blocked || active} t={t} onChange={changeModel} />
+        {planActive && <PlanModeChip active locked={blocked || active} label={t('plan')} ariaLabel={t('exitPlan')}
+          title={t('exitPlan')} exitFailed={t('exitPlanFailed')} exitPlanMode={exitPlan} />}
+        {!planActive && s.modes.length > 0 && <select title={t('mode')} aria-label={t('mode')} disabled={blocked || active}
           value={s.settings.collaborationMode?.mode ?? 'default'}
           onChange={e => settings(() => workspace.changeMode(e.target.value as BaseModeKind))}>
           {s.modes.filter(m => m.mode).map(m => <option key={m.name} value={m.mode ?? ''}>{m.name}</option>)}</select>}
         <details className={css.options} onToggle={(e) => { if (e.currentTarget.open) workspace.run(() => workspace.loadSkills()) }}>
           <summary aria-label={t('options')} title={t('options')}>···</summary>
-          <div className={css.menu}><label>{t('skill')}<select aria-label={t('skill')} value="" disabled={blocked} onChange={(e) => {
+          <div className={css.menu}><label>{t('busyEnter')}<select value={busyEnter} onChange={e => setBusyEnter(e.target.value === 'steer' ? 'steer' : 'queue')}>
+            <option value="queue">{t('queue')}</option><option value="steer">{t('steer')}</option>
+          </select></label><label>{t('skill')}<select aria-label={t('skill')} value="" disabled={blocked} onChange={(e) => {
             const skill = s.skills.find(row => row.path === e.target.value)
             if (skill && !draft.skills.some(row => row.path === skill.path)) {
               write({ skills: [...draft.skills, { type: 'skill', name: skill.name, path: skill.path }] })
@@ -129,10 +142,10 @@ export function Composer({ workspace, useCodex, t }: PanelProps) {
         </details>
       </div>
       <div className={css.sendButtons}>
-        {active && <button type="button" title={t('stop')} aria-label={t('stop')} className={css.icon}
-          onClick={() => workspace.run(() => workspace.interrupt())}><IconStopFillRegular /></button>}
-        <button type="submit" className={css.send} aria-label={t(active ? 'steer' : 'send')} title={t(active ? 'steer' : 'send')}
-          disabled={blocked || (!draft.text.trim() && !draft.images.length && !draft.skills.length)}><IconSendOutlineRegular /></button>
+        {active && (!hasInput || s.sending) && <ComposerAction label={t('stop')} action="stop"
+          disabled={s.connection !== 'ready'} onClick={stop} />}
+        {(!active || hasInput) && <ComposerAction label={t(active ? busyEnter : 'send')}
+          action={s.sending ? 'sending' : 'send'} disabled={blocked || !hasInput} onClick={send} />}
       </div>
     </div>
   </form>

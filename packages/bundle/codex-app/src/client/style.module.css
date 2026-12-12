@@ -1,5 +1,5 @@
 .sidebar, .rail, .chat {
-  --muted: var(--dsw-alias-label-secondary, #737373);
+  --muted: var(--dsw-alias-label-secondary);
   --line: color-mix(in srgb, currentColor 14%, transparent);
   --hover: color-mix(in srgb, currentColor 7%, transparent);
   color: var(--dsw-alias-label-primary, CanvasText);
@@ -16,7 +16,7 @@
   font-size: 14px;
 }
 .rail { align-items: center; }
-.sidebar button, .rail button, .chat button, .icon {
+:where(.sidebar, .rail, .chat) :where(button), .icon {
   color: inherit;
   font: inherit;
   border: 0;
@@ -24,8 +24,10 @@
   cursor: pointer;
   border-radius: 7px;
 }
-.sidebar button:hover, .chat button:hover, .icon:hover, .rail button:hover { background: var(--hover); }
-.sidebar button:disabled, .chat button:disabled, .chat select:disabled { opacity: .45; cursor: default; }
+@media (hover: hover) {
+  :where(.sidebar, .rail, .chat) :where(button:hover), .icon:hover { background: var(--hover); }
+}
+:where(.sidebar, .chat) :where(button:disabled, select:disabled) { opacity: .45; cursor: default; }
 .icon { width: 30px; height: 30px; display: inline-grid; place-items: center; flex: 0 0 auto; }
 .icon svg, .newChat svg, .groupName svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .brand, .groupHeading, .header, .controls, .toolbar, .pickers, .sendButtons {
@@ -37,7 +39,7 @@
 .brand { padding: 0 4px 6px 10px; font-size: 17px; }
 .newChat, .groupName, .threadRow button { display: flex; align-items: center; gap: 8px; text-align: start; min-width: 0; }
 .newChat { padding: 9px 10px; font-weight: 550; }
-.sidebar input, .menu input, .prompt input, .prompt textarea, .rootPicker select, .menu select {
+.sidebar form input, .menu input, .prompt input, .prompt textarea, .rootPicker select, .menu select {
   box-sizing: border-box;
   font: inherit;
   color: inherit;
@@ -78,7 +80,7 @@
 .rootPicker { display: flex; gap: 8px; align-items: center; justify-content: center; }
 .rootPicker select { max-width: min(62vw, 420px); }
 .turn { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.userMessage { justify-self: end; max-width: 87%; padding: 10px 15px; border-radius: 17px 17px 4px 17px; background: var(--hover); white-space: pre-wrap; }
+.userMessage { justify-self: end; max-width: 87%; white-space: pre-wrap; }
 .image, .attachments img { display: block; max-width: 150px; max-height: 120px; object-fit: contain; }
 .message { min-width: 0; }
 .activity { color: var(--muted); font-size: 13px; min-width: 0; }
@@ -86,15 +88,21 @@
 .activity summary code { color: inherit; font-size: 12px; margin-inline-start: 8px; }
 .activity pre, .prompt pre { overflow: auto; max-height: 300px; padding: 8px; background: var(--hover); white-space: pre-wrap; }
 .dock { padding-block: 6px max(16px, env(safe-area-inset-bottom)); }
-.composer { padding: 10px; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 2px 8px #00000009; }
-.composer > textarea { width: 100%; max-height: 25vh; box-sizing: border-box; resize: vertical; border: none; background: transparent; color: inherit; font: inherit; padding: 4px 6px; }
+.composer {
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  padding: 10px;
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-elevation-soft);
+}
+.composer:has(> textarea:focus-visible) { --dsw-elevation-stroke-color: var(--dsw-focus-ring-color); }
+.composer > textarea:focus { outline: none; }
+.composer > textarea { width: 100%; max-height: 25vh; box-sizing: border-box; resize: none; field-sizing: content; min-height: 3em; border: none; background: transparent; color: inherit; font: inherit; padding: 4px 6px; }
 .toolbar { flex-wrap: wrap; }
 .pickers { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
 .pickers select { font: inherit; font-size: 12px; max-width: min(210px, 45vw); min-width: 0; border: none; background: transparent; color: inherit; cursor: pointer; }
 .pickers option, .menu option { color: CanvasText; background: Canvas; }
 .sendButtons { margin-inline-start: auto; }
-.chat button.send { color: var(--dsw-alias-label-primary-inverted, Canvas); background: var(--dsw-alias-label-primary, CanvasText); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; }
-.send svg { width: 19px; height: 19px; }
 .attachments { display: flex; flex-wrap: wrap; }
 .attachments img { width: 48px; height: 48px; }
 .notice, .prompt { border: 1px solid var(--line); padding: 10px 12px; overflow-wrap: anywhere; }
@@ -111,7 +119,7 @@
 .choice small { display: block; }
 .actions { position: relative; }
 .actions > summary { list-style: none; padding: 4px 8px; font-weight: bold; }
-.menu { position: absolute; z-index: 3; inset-inline-end: 0; display: grid; gap: 5px; width: 210px; padding: 10px; background: var(--dsw-specific-sidebar-fill, Canvas); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 7px 25px #0002; }
+.menu { position: absolute; z-index: 3; inset-inline-end: 0; display: grid; gap: 5px; width: 210px; padding: 10px; background: var(--dsw-specific-sidebar-fill, Canvas); border-radius: var(--dsw-radius-lg); box-shadow: var(--dsw-elevation-panel); }
 .menu button { text-align: start; border: 0; }
 .menu label { font-size: 12px; padding: 4px 8px; }
 @media (max-width: 600px) {
@@ -130,3 +138,9 @@
 .groupName[aria-expanded=true]::after { transform: rotate(45deg); }
 .sidebar { font-size: 14px; }
 .message { font-size: 15px; line-height: 1.6; }
+
+.agents { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.agents details { position: relative; }
+.agents summary { cursor: pointer; }
+.agentMenu { position: absolute; inset-inline-end: 0; top: 100%; z-index: 5; width: min(300px, 70vw); padding: 6px; border: 1px solid var(--line); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
+.queueText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

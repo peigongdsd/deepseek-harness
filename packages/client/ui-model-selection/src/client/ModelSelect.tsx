@@ -1,3 +1,4 @@
+import { ModelPickerTrigger } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /**
  * ModelSelect: the composer's named model seat (`conversation.input.model`).
  * Two-level selection per figma 496:26454's MenuDropdown: the root menu is
@@ -36,8 +37,8 @@ import clsx from 'clsx'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
-  IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
-  IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
+  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
+  IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `useMobile` standard prop merge.
@@ -265,9 +266,7 @@ export function ModelSelect(
   }, [changeQuery])
   const dismissToast = useCallback((): void => { setToast(null) }, [])
 
-  if (!available) return null
-
-  const show = (): void => {
+  const show = useCallback((): void => {
     setSelectionFocus(false)
     triggerRef.current?.focus()
     setQuery('')
@@ -276,13 +275,21 @@ export function ModelSelect(
     setPane(currentChoice === undefined ? MODEL_PANE : ROOT_PANE)
     setOpen(true)
     reload()
-  }
+  }, [currentChoice, reload])
 
-  const close = (restoreFocus = false): void => {
+  const close = useCallback((restoreFocus = false): void => {
     setOpen(false)
     setPane(ROOT_PANE)
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
-  }
+  }, [])
+
+  const blurTrigger = useCallback(() => { setSelectionFocus(false) }, [])
+  const toggleTrigger = useCallback(() => {
+    if (open) close(true)
+    else show()
+  }, [open, close, show])
+
+  if (!available) return null
 
   const closeAfterSelection = (): void => {
     setSelectionFocus(true)
@@ -513,37 +520,18 @@ export function ModelSelect(
         ) event.preventDefault()
       }}
     >
-      <button
+      <ModelPickerTrigger
         ref={triggerRef}
-        type="button"
-        className={css.trigger}
         style={anchorStyle}
         aria-label={triggerAria}
-        aria-haspopup="menu"
-        aria-expanded={open}
         aria-controls={open ? `${id}-menu` : undefined}
         title={triggerLabel}
-        aria-busy={busy}
         data-selection-focus={selectionFocus ? '' : undefined}
-        onBlur={() => { setSelectionFocus(false) }}
+        onBlur={blurTrigger}
         disabled={locked}
-        onClick={() => {
-          if (open) {
-            close(true)
-          } else {
-            show()
-          }
-        }}
-      >
-        <IconDataOutlineRegular className={css.triggerIcon} size={16} />
-        <span className={css.triggerLabel}>
-          {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)}
-        </span>
-        {effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
-        {busy
-          ? <StateDot state="ongoing" />
-          : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
-      </button>
+        onClick={toggleTrigger}
+        model={currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)} effort={effortLabel} open={open} busy={busy}
+      />
 
       {/* Portaled to the application document's body so the sidebar and
           column overflow clips cannot crop the card; synthetic events still

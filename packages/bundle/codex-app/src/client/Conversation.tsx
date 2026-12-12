@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { QueuedSubmission } from './protocol.generated.ts'
 import type { PanelProps } from './index.ts'
+import { QueuePanel, QueuePanelRow, Button, ReadOnlyComposer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Composer } from './Composer.tsx'
 import { PromptCard } from './Prompts.tsx'
+import { Subagents } from './Subagents.tsx'
+import { transcriptTurns } from './history.ts'
 import { TranscriptTurn } from './Transcript.tsx'
 import css from './style.module.css'
 
@@ -46,12 +50,35 @@ function Actions(props: PanelProps) {
   </details>
 }
 
+function QueuedMessage({ row, single, active, workspace, t }: Pick<PanelProps, 'workspace' | 't'> & {
+  row: QueuedSubmission
+  single: boolean
+  active: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const change = useCallback((action: 'start' | 'delete') => {
+    setBusy(true)
+    workspace.run(async () => {
+      try { await workspace.queued(action, row.id) }
+      finally { setBusy(false) }
+    })
+  }, [workspace, row.id])
+  const start = useCallback(() => change('start'), [change])
+  const remove = useCallback(() => change('delete'), [change])
+  return <QueuePanelRow single={single}>
+    <span className={css.queueText}>{row.input.map(input => input.type === 'text' ? input.text : input.type).join(' ')}</span>
+    <Button variant="ghost" disabled={active || busy} onClick={start}>{t('startQueued')}</Button>
+    <Button variant="ghost" disabled={busy} onClick={remove}>{t('remove')}</Button>
+  </QueuePanelRow>
+}
+
 export function Conversation(props: PanelProps) {
   const { workspace, t } = props
   const s = props.useCodex(state => state)
   const projects = props.useNavigation(n => n.projects)
   const project = projects.find(p => p.id === s.project?.id) ?? s.project
   const title = s.thread?.name || s.thread?.preview || (s.currentId ? t('untitled') : t('newChat'))
+  const turns = useMemo(() => transcriptTurns(s.history.turns), [s.history.turns])
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const beforeOlder = useRef<number | null>(null)
@@ -69,9 +96,15 @@ export function Conversation(props: PanelProps) {
     } else if (follow.current) el.scrollTop = el.scrollHeight
   }, [s.history, s.loading])
   useEffect(() => { document.title = title + ' · Codex' }, [title])
+  const [queueOpen, setQueueOpen] = useState(false)
+  const toggleQueue = useCallback(() => setQueueOpen(value => !value), [])
+  const open = useCallback((id: string) => workspace.run(() => workspace.openThread(id)), [workspace])
+  const active = s.history.turns.some(turn => turn.status === 'inProgress')
+  const requests = s.prompts.filter(p => p.params.threadId === s.currentId)
+  const question = requests.find(p => p.method === 'item/tool/requestUserInput')
   return <main className={css.chat}>
     <header className={css.header}><div><strong>{title}</strong>{project && <span>{project.name}</span>}</div>
-      <Actions key={s.currentId ?? project?.id ?? ''} {...props} /></header>
+      <Subagents {...props} /><Actions key={s.currentId ?? project?.id ?? ''} {...props} /></header>
     {s.connection !== 'ready' && <div role="status" className={css.notice}>{t(s.connection === 'offline' ? 'offline' : 'connecting')}</div>}
     {s.readOnly && <div className={css.notice}>{t('readOnly')}</div>}
     {s.error && <div role="alert" className={css.notice}><span>{s.error}</span><button onClick={() => workspace.clearError()}>{t('dismiss')}</button></div>}
@@ -88,13 +121,21 @@ export function Conversation(props: PanelProps) {
         {!s.currentId && <div className={css.welcome}><h1>{project?.name || t('ask')}</h1>
           {project && <label className={css.rootPicker}>{t('folder')} <select value={s.cwd ?? ''} onChange={e => workspace.setRoot(e.target.value)}>
             {project.roots.map(root => <option key={root.path}>{root.path}</option>)}</select></label>}</div>}
-        {s.history.turns.map(turn => <TranscriptTurn key={turn.id} turn={turn} history={s.history} t={t}/>)}
+        {turns.map(turn => <TranscriptTurn key={turn.id} turn={turn} history={s.history} childrenById={s.children}
+          open={open} t={t} />)}
       </div>
     </div>
     <div className={css.dock}><div className={css.requests}>
-      {s.prompts.filter(p => p.params.threadId === s.currentId).map(p =>
+      {requests.filter(p => p.method !== 'item/tool/requestUserInput').map(p =>
         <PromptCard key={typeof p.id + String(p.id)} prompt={p} t={t} workspace={workspace} />)}
-    </div><Composer {...props} />
+    </div>
+    <QueuePanel count={s.queue.length} expanded={queueOpen} onToggle={toggleQueue} label={t('queued') + ' · ' + s.queue.length}>
+      {s.queue.map(row => <QueuedMessage key={row.id} row={row} single={s.queue.length === 1}
+        active={active} workspace={workspace} t={t} />)}
+    </QueuePanel>
+    {question && <PromptCard key={typeof question.id + String(question.id)} prompt={question} t={t} workspace={workspace} />}
+    {s.thread?.canAcceptDirectInput === false && !question && <ReadOnlyComposer title={t('readOnly')} description={t('childInput')} />}
+    <div hidden={!!question || s.thread?.canAcceptDirectInput === false}><Composer {...props} /></div>
     {s.usage && <small className={css.usage}>{t('tokens')} · {s.usage.last.totalTokens.toLocaleString()}
       {s.usage.modelContextWindow ? ' / ' + s.usage.modelContextWindow.toLocaleString() : ''}</small>}</div>
   </main>

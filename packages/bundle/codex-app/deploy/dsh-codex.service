@@ -1,0 +1,25 @@
+[Unit]
+Description=DeepSeek Harness frontend for Codex app-server
+Requires=codex-app-server.service
+After=codex-app-server.service
+PartOf=codex-app-server.service
+JoinsNamespaceOf=codex-app-server.service
+
+[Service]
+Type=exec
+PrivateTmp=yes
+User=codex
+Group=codex
+StateDirectory=dsh-codex
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/dsh-codex
+Environment=DSH_HOME=/var/lib/dsh-codex
+Environment=CODEX_UNIX_SOCKET=/run/codex-app-server/app-server.sock
+UMask=0077
+StandardOutput=truncate:/var/lib/dsh-codex/startup.log
+ExecStart=/usr/bin/node /opt/deepseek-harness/apps/cli/lib/bin.js codex --no-open --host 127.0.0.1 --port 3081
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

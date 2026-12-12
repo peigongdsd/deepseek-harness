@@ -1,23 +1,12 @@
 /** Interactive server requests are answered on the connection which delivered them. */
-import { useState } from 'react'
-import type { CommandExecutionApprovalDecision, Prompt, PromptResult, ToolRequestUserInputQuestion } from './protocol.generated.ts'
+import { useCallback, useState } from 'react'
+import { CodexQuestions } from './Questions.tsx'
+import type { CommandExecutionApprovalDecision, Prompt, PromptResult, ToolRequestUserInputResponse } from './protocol.generated.ts'
 import type { Workspace } from './workspace.ts'
 import { ElicitationFields, elicitationValues } from './elicitation.tsx'
 import type { Translate } from './locale.ts'
 import css from './style.module.css'
 
-function Question({ question, t }: { question: ToolRequestUserInputQuestion; t: Translate }) {
-  const [custom, setCustom] = useState(false)
-  return <fieldset><legend>{question.question}</legend>
-    {question.options?.map(opt => <label key={opt.label} className={css.choice}>
-      <input type="radio" name={question.id} value={opt.label} required onChange={() => setCustom(false)} />
-      <span>{opt.label}<small>{opt.description}</small></span></label>)}
-    {question.isOther && !!question.options?.length && <label className={css.choice}>
-      <input type="radio" name={question.id} value="" onChange={() => setCustom(true)} required />{t('other')}</label>}
-    {(custom || !question.options?.length) && <input name={'text:' + question.id} aria-label={question.question}
-      type={question.isSecret ? 'password' : 'text'} autoComplete="off" required />}
-  </fieldset>
-}
 function decisionTitle(value: CommandExecutionApprovalDecision, t: Translate): string {
   switch (value) {
     case 'accept': return t('approve')
@@ -29,23 +18,16 @@ function decisionTitle(value: CommandExecutionApprovalDecision, t: Translate): s
 }
 export function PromptCard({ prompt, workspace, t }: { prompt: Prompt; workspace: Workspace; t: Translate }) {
   const [error, setError] = useState('')
-  function answer(result: PromptResult): void {
+  const answer = useCallback((result: PromptResult) => {
     try { workspace.answer(prompt, result) }
     catch (cause) { workspace.report(cause) }
-  }
+  }, [prompt, workspace])
+  const answerQuestions = useCallback((answers: ToolRequestUserInputResponse['answers']) => {
+    answer({ answers })
+  }, [answer])
   switch (prompt.method) {
-    case 'item/tool/requestUserInput': {
-      const { questions } = prompt.params
-      return <form className={css.prompt} onSubmit={(event) => {
-        event.preventDefault()
-        const fields = new FormData(event.currentTarget)
-        answer({ answers: Object.fromEntries(questions.map(q =>
-          [q.id, { answers: [String(fields.get('text:' + q.id) ?? fields.get(q.id) ?? '')] }])) })
-      }}>
-        {questions.map(q => <Question key={q.id} question={q} t={t} />)}
-        <button type="submit">{t('reply')}</button>
-      </form>
-    }
+    case 'item/tool/requestUserInput':
+      return <CodexQuestions request={prompt} t={t} onAnswer={answerQuestions} />
     case 'item/commandExecution/requestApproval':
     case 'item/fileChange/requestApproval': {
       const command = prompt.method === 'item/commandExecution/requestApproval' ? prompt.params : null

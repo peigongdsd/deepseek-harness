@@ -36,6 +36,7 @@
     "lib/**/*.js.map",
     "src",
     "cordis.patch.yml",
+    "deploy/dsh-codex.service",
     "scripts/generate-protocol.mjs",
     "CODEX-LICENSE"
   ],

@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/bundle/codex-app/README.md
+/:
+  en: 340d8b006c884757
+  zh: 90cc98ed662b3c9d
+/deepseek-ai-dsh-codex-app:
+  en: 51444be9847626f3
+  zh: 3e9d172cd0b93425
+/deepseek-ai-dsh-codex-app/summary:
+  en: 7cb3e4673c6f56bf
+  zh: 91261be007290f2f
+/deepseek-ai-dsh-codex-app/table-of-contents:
+  en: 0cc45fea26916eb2
+  zh: 6c68ee8d613cd46d
+/deepseek-ai-dsh-codex-app/run-from-the-fork:
+  en: 031330b2c065663f
+  zh: 41a71a071790a815
+/deepseek-ai-dsh-codex-app/run-alongside-app-server:
+  en: ef03edd84ff9b1ee
+  zh: 217de433392496c5
+/deepseek-ai-dsh-codex-app/protocol-and-ownership:
+  en: 313632c39bfe46b2
+  zh: bede1c9c9d7455d2
+/deepseek-ai-dsh-codex-app/maintenance:
+  en: a4b4d44811dfe28d
+  zh: 6895e8c8a14c61fa
+/deepseek-ai-dsh-codex-app/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-codex-app/model-experience/user-input-and-collaboration:
+  en: b67518899ebfd6a3
+  zh: 6f35cdd842400144
+/deepseek-ai-dsh-codex-app/model-experience/user-input-and-collaboration/what-the-model-sees:
+  en: b19af4823ecb9d1a
+  zh: a6d0226c2d4fa2ff
+/deepseek-ai-dsh-codex-app/model-experience/user-input-and-collaboration/token-effect:
+  en: f0b68e323b28146c
+  zh: ede6c972e5472000
+/deepseek-ai-dsh-codex-app/model-experience/user-input-and-collaboration/kv-cache-effect:
+  en: 5b8f21a7d33d2b29
+  zh: 0314ff12a3f78bec
+/deepseek-ai-dsh-codex-app/known-limitations-and-deferred-work:
+  en: 33607d6cba298d3c
+  zh: 8e59ab8069450162
+/deepseek-ai-dsh-codex-app/known-limitations-and-deferred-work/dev-note:
+  en: bccfa777359081f9
+  zh: 02bbdd4ebd9168ad

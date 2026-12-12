@@ -1,8 +1,10 @@
 /** Codex owns persisted state. This store keeps the selected thread and its live subscription. */
 import { applyEvent, emptyHistory, prependPage, putTurn, type History } from './history.ts'
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
+import type { ComposerDelivery } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Navigation } from './navigation.ts'
 import type {
-  Account, BaseCollaborationMode, BaseModeKind, BaseReasoningEffort, CollaborationModeMask,
+  Account, QueuedSubmission, BaseCollaborationMode, BaseModeKind, BaseReasoningEffort, CollaborationModeMask,
   LoginAccountResponse, Model, Notification, PermissionProfileSummary, Project, Prompt,
   PromptResult, SkillMetadata, ThreadTokenUsage, Thread, ThreadForkResponse, ThreadResumeResponse, ThreadStartResponse, UserInput,
 } from './protocol.generated.ts'
@@ -29,6 +31,8 @@ interface State {
   profiles: PermissionProfileSummary[]
   readOnly: boolean
   currentId: string | null
+  queue: QueuedSubmission[]
+  children: Thread[]
   thread: Thread | null
   project: Project | null
   cwd: string | null
@@ -49,13 +53,17 @@ function urlFor(id: string | null): URL {
   return url
 }
 
+/** Coordinates one tab’s connection, selected thread and outstanding server requests. */
 export class Workspace extends Store<State> {
+  /** The sidebar shares the active connection with the conversation. */
   readonly navigation = new Navigation(() => this.rpc())
   private connection: CodexConnection | undefined
   private retry?: ReturnType<typeof setTimeout>
   private refreshTimer: ReturnType<typeof setTimeout> | undefined
   private refreshProjects = false
   private choicesRequest = 0
+  private childRequest = 0
+  private queueRequest = 0
   private reconnectDelay = 500
   private disposed = false
   private selection = 0
@@ -68,14 +76,17 @@ export class Workspace extends Store<State> {
 
   constructor(private readonly makeSocket: () => WebSocket) {
     super({ connection: 'connecting', error: null, account: null, needsLogin: false, login: null, modes: [], skills: [], usage: null, models: [], profiles: [],
-      readOnly: false, currentId: null, thread: null, project: null, cwd: null, settings: defaults(), history: emptyHistory(),
+      readOnly: false, currentId: null, queue: [], children: [], thread: null,
+      project: null, cwd: null, settings: defaults(), history: emptyHistory(),
       cursor: null, loading: false, sending: false, prompts: [] })
   }
 
+  /** Listen for browser navigation and connect to the daemon. */
   start(): void {
     window.addEventListener('popstate', this.onNavigate)
     this.connect()
   }
+  /** Remove browser listeners and stop reconnecting when the profile unloads. */
   dispose(): void {
     this.disposed = true
     clearTimeout(this.retry)
@@ -83,8 +94,17 @@ export class Workspace extends Store<State> {
     window.removeEventListener('popstate', this.onNavigate)
     this.connection?.close()
   }
+  /**
+   * Surface rejected UI operations in the active conversation.
+   * @param action - Asynchronous operation initiated by the user or a notification.
+   */
   run(action: () => Promise<unknown>): void { void action().catch(error => this.report(error)) }
+  /**
+   * Publish a dismissible error while the workspace is mounted.
+   * @param error - Rejected operation or server message.
+   */
   report(error: unknown): void { if (!this.disposed) this.set({ error: error instanceof Error ? error.message : String(error) }) }
+  /** Dismiss the last reported error. */
   clearError(): void { this.set({ error: null }) }
   private rpc(): CodexConnection {
     if (!this.connection) throw new Error('Codex is disconnected')
@@ -133,11 +153,13 @@ export class Workspace extends Store<State> {
     const result = await rpc.call('account/read', { refreshToken: false })
     if (rpc === this.connection) this.set({ account: result.account, needsLogin: result.requiresOpenaiAuth && !result.account })
   }
+  /** Start a device-code login with the attached server. */
   async login(): Promise<void> {
     const rpc = this.rpc()
     const result = await rpc.call('account/login/start', { type: 'chatgptDeviceCode' })
     if (rpc === this.connection && result.type === 'chatgptDeviceCode') this.set({ login: result })
   }
+  /** Cancel the pending login without signing out an existing account. */
   async cancelLogin(): Promise<void> {
     const login = this.getSnapshot().login
     if (!login) return
@@ -173,21 +195,35 @@ export class Workspace extends Store<State> {
     this.run(() => this.rpc().call('thread/unsubscribe', { threadId: id }))
   }
 
+  /**
+   * Prepare a local draft. A server thread is created on the first message.
+   * @param project - Selected project or null for a standalone chat.
+   * @param navigate - Add a browser history entry unless restoring navigation.
+   */
   draft(project: Project | null, navigate = true): void {
     this.leave()
     const revision = ++this.selection
     if (navigate && routingId()) window.history.pushState(null, '', urlFor(null))
     const cwd = project?.roots[0]?.path ?? null
-    this.set({ readOnly: false, usage: null, skills: [], currentId: null, thread: null, project, cwd,
+    this.set({ readOnly: false, usage: null, skills: [], currentId: null, queue: [], children: [], thread: null, project, cwd,
       settings: defaults(), history: emptyHistory(),
       cursor: null, loading: false, error: null, sending: false })
     if (this.connection && this.getSnapshot().connection === 'ready') this.run(() => this.choices(revision, cwd))
   }
+  /**
+   * Update project defaults for a different workspace root.
+   * @param cwd - Selected project directory.
+   */
   setRoot(cwd: string): void {
     this.set({ cwd, skills: [] })
     this.run(() => this.choices(this.selection, cwd))
   }
 
+  /**
+   * Subscribe to a thread and hydrate recent turns, falling back to read-only history when resume fails.
+   * @param id - Native thread ID.
+   * @param navigate - Push a new browser history entry for direct navigation.
+   */
   async openThread(id: string, navigate = true): Promise<void> {
     const rpc = this.rpc()
     if (this.getSnapshot().currentId !== id) this.leave()
@@ -195,7 +231,7 @@ export class Workspace extends Store<State> {
     this.unsubscribed.delete(id)
     if (navigate && routingId() !== id) window.history.pushState(null, '', urlFor(id))
     this.set({ currentId: id, readOnly: false, usage: null, skills: [],
-      thread: null, history: emptyHistory(), cursor: null, project: null,
+      thread: null, queue: [], children: [], history: emptyHistory(), cursor: null, project: null,
       loading: true, sending: false, cwd: null, error: null, settings: defaults() })
     try {
       let result: ThreadResumeResponse
@@ -211,7 +247,8 @@ export class Workspace extends Store<State> {
         const project = this.navigation.getSnapshot().projects.find(row => row.id === thread.projectId) ?? null
         this.set({ thread, project, cwd: thread.cwd, history: prependPage(this.getSnapshot().history, data),
           cursor: page?.nextCursor ?? null, readOnly: true })
-        this.report(reason)
+        this.run(() => this.readChildren(id))
+        if (thread.canAcceptDirectInput !== false) this.report(reason)
         return
       }
       if (revision !== this.selection) {
@@ -237,7 +274,38 @@ export class Workspace extends Store<State> {
     this.set({ thread: r.thread, currentId: r.thread.id, project, cwd: r.cwd,
       settings: { model: r.model, effort: r.reasoningEffort, serviceTier: r.serviceTier,
         permissions: r.activePermissionProfile?.id ?? null, collaborationMode: 'collaborationMode' in r ? r.collaborationMode : null } })
+    this.run(() => this.readChildren(r.thread.id))
+    this.run(() => this.readQueue(r.thread.id))
   }
+  /** Discover even children whose spawning turn is outside the loaded history page. */
+  private async readChildren(parentThreadId: string): Promise<void> {
+    const rpc = this.rpc()
+    const version = ++this.childRequest
+    const children = await allPages(cursor => rpc.call('thread/list', { parentThreadId, cursor, limit: 50, modelProviders: [],
+      sourceKinds: ['subAgent', 'subAgentThreadSpawn', 'subAgentReview', 'subAgentCompact', 'subAgentOther'] }))
+    if (version === this.childRequest && this.connection === rpc && this.getSnapshot().currentId === parentThreadId) {
+      this.set({ children })
+    }
+  }
+  private async readQueue(threadId: string): Promise<void> {
+    const rpc = this.rpc()
+    const version = ++this.queueRequest
+    const queue = await allPages(cursor => rpc.call('thread/queue/list', { threadId, cursor }))
+    if (this.connection === rpc && this.getSnapshot().currentId === threadId && version === this.queueRequest) this.set({ queue })
+  }
+  /**
+   * Act on a submission still held by the server.
+   * @param action - Start or remove the queued message.
+   * @param queuedSubmissionId - ID from the current thread queue.
+   */
+  async queued(action: 'start' | 'delete', queuedSubmissionId: string): Promise<void> {
+    const threadId = this.getSnapshot().currentId
+    if (!threadId) return
+    const method = action === 'start' ? 'thread/queue/start' : 'thread/queue/delete'
+    await this.rpc().call(method, { threadId, queuedSubmissionId })
+    if (this.getSnapshot().currentId === threadId) await this.readQueue(threadId)
+  }
+  /** Prepend another page if the selected thread still has older turns. */
   async older(): Promise<void> {
     const { currentId, cursor, loading } = this.getSnapshot()
     if (!currentId || !cursor || loading) return
@@ -250,6 +318,7 @@ export class Workspace extends Store<State> {
     } finally { if (revision === this.selection) this.set({ loading: false }) }
   }
 
+  /** Discover enabled skills for the currently selected working directory. */
   async loadSkills(): Promise<void> {
     const revision = this.selection
     const { cwd } = this.getSnapshot()
@@ -258,14 +327,25 @@ export class Workspace extends Store<State> {
       this.set({ skills: data.flatMap(entry => entry.skills).filter(skill => skill.enabled) })
     }
   }
-  async changeMode(mode: BaseModeKind): Promise<void> {
+  /**
+   * Apply a collaboration preset using the selected model and effort.
+   * @param mode - Server-supported mode.
+   * @returns Whether the original conversation is still selected after the change.
+   */
+  async changeMode(mode: BaseModeKind): Promise<boolean> {
+    const selection = this.selection
     const { models, modes, settings } = this.getSnapshot()
     const preset = modes.find(m => m.mode === mode)
     const model = settings.model ?? preset?.model ?? models.find(m => m.isDefault)?.model
     if (!model || !preset) throw new Error('A Codex model is required for this mode.')
     await this.changeSettings({ collaborationMode: { mode, settings: { model,
       reasoning_effort: settings.effort ?? preset.reasoning_effort, developer_instructions: null } } })
+    return selection === this.selection
   }
+  /**
+   * Keep model and effort consistent with any active collaboration mode.
+   * @param update - Fields selected in the composer.
+   */
   async changeSettings(update: Partial<Settings>): Promise<void> {
     const state = this.getSnapshot()
     const mode = state.settings.collaborationMode
@@ -281,9 +361,15 @@ export class Workspace extends Store<State> {
     }
   }
 
-  async send(input: UserInput[], onThreadCreated?: (id: string) => void): Promise<void> {
+  /**
+   * Create a thread if necessary, then submit against the captured conversation.
+   * @param input - Ordered text, image and skill items.
+   * @param delivery - How to handle a turn already in progress.
+   * @param onThreadCreated - Move draft ownership to this server ID before sending.
+   */
+  async send(input: UserInput[], delivery: ComposerDelivery, onThreadCreated?: (id: string) => void): Promise<void> {
     const s = this.getSnapshot()
-    if (s.readOnly) throw new Error('This thread is open for reading only.')
+    if (s.readOnly || s.thread?.canAcceptDirectInput === false) throw new Error('This thread is open for reading only.')
     if (s.sending || s.loading || (s.currentId && !s.thread)) throw new Error('Wait for the current thread to finish loading.')
     const rpc = this.rpc()
     const revision = this.selection
@@ -305,7 +391,10 @@ export class Workspace extends Store<State> {
         }
       }
       const active = s.history.turns.findLast(t => t.status === 'inProgress')
-      if (active) await rpc.call('turn/steer', { threadId: id, expectedTurnId: active.id, input })
+      if (active && delivery === 'queue') {
+        await rpc.call('thread/queue/add', { threadId: id, input, clientUserMessageId: randomUUID() })
+        if (this.getSnapshot().currentId === id) this.run(() => this.readQueue(id))
+      } else if (active) await rpc.call('turn/steer', { threadId: id, expectedTurnId: active.id, input })
       else {
         const { turn } = await rpc.call('turn/start', { threadId: id, input,
           ...(s.settings.collaborationMode ? { collaborationMode: s.settings.collaborationMode } : {}),
@@ -318,37 +407,75 @@ export class Workspace extends Store<State> {
     } finally { if (revision === this.selection) this.set({ sending: false }) }
   }
 
+  /** Stop the turn currently in progress on the selected thread. */
   async interrupt(): Promise<void> {
     const { currentId, history } = this.getSnapshot()
     const turn = history.turns.findLast(t => t.status === 'inProgress')
     if (currentId && turn) await this.rpc().call('turn/interrupt', { threadId: currentId, turnId: turn.id })
   }
+  /**
+   * Open a new branch of the conversation.
+   * @param id - Source thread ID.
+   */
   async fork(id: string): Promise<void> {
     const r = await this.rpc().call('thread/fork', { threadId: id, excludeTurns: true })
     await this.openThread(r.thread.id)
   }
+  /**
+   * Set the thread title.
+   * @param id - Native thread ID.
+   * @param name - New display name.
+   */
   async rename(id: string, name: string): Promise<void> {
     await this.rpc().call('thread/name/set', { threadId: id, name })
     await this.navigation.refresh()
   }
+  /**
+   * Update archive membership.
+   * @param id - Native thread ID.
+   * @param archived - True to archive, false to restore.
+   */
   async archive(id: string, archived: boolean): Promise<void> {
     await this.rpc().call(archived ? 'thread/archive' : 'thread/unarchive', { threadId: id })
     if (archived && this.getSnapshot().currentId === id) this.draft(null)
     await this.navigation.refresh()
   }
+  /**
+   * Change project membership without recreating the conversation.
+   * @param id - Native thread ID.
+   * @param projectId - Destination project.
+   */
   async move(id: string, projectId: string): Promise<void> {
     await this.rpc().call('thread/metadata/update', { threadId: id, projectId })
     await this.navigation.refresh()
   }
+  /**
+   * Update sidebar section membership.
+   * @param id - Native thread ID.
+   * @param sectionId - Destination section, or null to remove membership.
+   */
   async section(id: string, sectionId: string | null): Promise<void> {
     await this.rpc().call('thread/section/move', { threadId: id, sectionId })
     await this.navigation.refresh()
   }
+  /**
+   * Request an inline review of uncommitted changes.
+   * @param id - Native thread ID.
+   */
   async review(id: string): Promise<void> {
     await this.rpc().call('review/start', { threadId: id, target: { type: 'uncommittedChanges' }, delivery: 'inline' })
   }
+  /**
+   * Ask Codex to compact a conversation.
+   * @param id - Native thread ID.
+   */
   async compact(id: string): Promise<void> { await this.rpc().call('thread/compact/start', { threadId: id }) }
 
+  /**
+   * Answer only a request still pending on this connection.
+   * @param request - Original server request object.
+   * @param result - Decision or elicited input.
+   */
   answer(request: Prompt, result: PromptResult): void {
     if (!this.getSnapshot().prompts.includes(request)) throw new Error('This request is no longer pending.')
     this.rpc().answer(request.id, result)
@@ -377,7 +504,15 @@ export class Workspace extends Store<State> {
         if (!e.params.success && e.params.error) this.report(e.params.error)
         this.run(() => this.readAccount()); return
       case 'project/changed': this.scheduleRefresh(true); return
+      case 'thread/queue/changed':
+        if (s.currentId === e.params.threadId) this.run(() => this.readQueue(e.params.threadId))
+        return
       case 'thread/started':
+        if (s.currentId && e.params.thread.parentThreadId === s.currentId) {
+          const parent = s.currentId
+          this.run(() => this.readChildren(parent))
+        }
+        this.scheduleRefresh(false); return
       case 'thread/unarchived': this.scheduleRefresh(false); return
       case 'thread/section/changed': {
         if (s.thread?.id === e.params.threadId) {
@@ -409,6 +544,9 @@ export class Workspace extends Store<State> {
           permissions: settings.activePermissionProfile?.id ?? null, collaborationMode: settings.collaborationMode } }); return
       }
       case 'thread/status/changed':
+        if (s.children.some(child => child.id === e.params.threadId)) this.set({
+          children: s.children.map(child => child.id === e.params.threadId ? { ...child, status: e.params.status } : child),
+        })
         if (s.thread?.id === e.params.threadId) this.set({ thread: { ...s.thread, status: e.params.status } })
         return
       case 'serverRequest/resolved':
@@ -416,6 +554,11 @@ export class Workspace extends Store<State> {
       case 'error':
         if (e.params.threadId === s.currentId && !e.params.willRetry) this.report(e.params.error.message)
         return
+      case 'item/completed':
+        if (s.currentId === e.params.threadId && (e.params.item.type === 'collabAgentToolCall' || e.params.item.type === 'subAgentActivity')) {
+          this.run(() => this.readChildren(e.params.threadId))
+        }
+        break
       case 'turn/completed':
         this.scheduleRefresh(false)
         if (s.currentId !== e.params.threadId) this.unsubscribe(e.params.threadId)

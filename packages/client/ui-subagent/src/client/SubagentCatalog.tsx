@@ -1,5 +1,5 @@
 /** Subagent catalog tree for the breadcrumb switcher and flat activity projection for the Session panel. */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type {
   SessionListState, SessionProjectionMap, SessionProjectionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -7,7 +7,7 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-s
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, StateDot, Tooltip,
+  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, SubagentRow, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -250,7 +250,37 @@ function CatalogRows({
     return () => { clearInterval(timer) }
   }, [running])
   const emptyLoading = catalog.state === 'loading' && catalog.entries.length === 0
-  const reserveDisclosure = catalog.entries.some(entry => canExpandCatalog(entry, catalogs, summaries))
+  // Durations tick once per second. Keep row handlers stable between catalog changes.
+  const rows = useMemo(() => catalog.entries.map((entry) => {
+    const external = entry.mode === 'external'
+    const canExpand = canExpandCatalog(entry, catalogs, summaries)
+    const isExpanded = canExpand && expanded.has(entry.id)
+    const open = (): void => {
+      if (external) return
+      openChild({
+        parentSessionId,
+        childSessionId: entry.id,
+        mode: entry.mode,
+      })
+      closeCatalog()
+    }
+    const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        open()
+      } else if (
+        (event.key === 'ArrowRight' && canExpand && !isExpanded)
+        || (event.key === 'ArrowLeft' && isExpanded)
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        toggleBranch(entry.id)
+      }
+    }
+    return { entry, external, canExpand, isExpanded, open, handleKey }
+  }), [catalog.entries, catalogs, summaries, expanded, parentSessionId, openChild, closeCatalog, toggleBranch])
+  const reserveDisclosure = rows.some(row => row.canExpand)
   return (
     <>
       {catalog.state === 'idle' && catalog.entries.length === 0 && (
@@ -272,14 +302,11 @@ function CatalogRows({
           </button>
         </div>
       )}
-      {catalog.entries.map((entry) => {
-        const external = entry.mode === 'external'
+      {rows.map(({ entry, external, canExpand, isExpanded, open, handleKey }) => {
         const childCatalog = catalogs[entry.id]
         const isCurrent = entry.id === currentSessionId
         const requiresOpening = summaries[entry.id]?.formatStatus === 'migration-required'
           || childCatalog?.state === 'migration-required'
-        const canExpand = canExpandCatalog(entry, catalogs, summaries)
-        const isExpanded = canExpand && expanded.has(entry.id)
         const summary = summaries[entry.id]
         const { primaryLabel, secondaryLabel, modeLabel: mode } = describeCatalogEntry(entry, summary, t)
         const completed = completedEntry(entry, summary)
@@ -307,29 +334,6 @@ function CatalogRows({
           .join(' · ')
         const dotState = entry.activity === 'running' ? 'ongoing' : completed ? 'done' : 'idle'
 
-        const open = (): void => {
-          if (external) return
-          openChild({
-            parentSessionId,
-            childSessionId: entry.id,
-            mode: entry.mode,
-          })
-          closeCatalog()
-        }
-        const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            event.stopPropagation()
-            open()
-          } else if (
-            (event.key === 'ArrowRight' && canExpand && !isExpanded)
-            || (event.key === 'ArrowLeft' && isExpanded)
-          ) {
-            event.preventDefault()
-            event.stopPropagation()
-            toggleBranch(entry.id)
-          }
-        }
         const toggle = (event: MouseEvent<HTMLButtonElement>): void => {
           event.preventDefault()
           event.stopPropagation()
@@ -337,19 +341,11 @@ function CatalogRows({
         }
 
         const row = (
-          <div
-            role="treeitem"
-            tabIndex={external ? -1 : 0}
-            aria-disabled={external || undefined}
-            aria-level={level}
-            aria-current={isCurrent || undefined}
-            aria-label={[primaryLabel, secondary, metrics].filter(value => value !== '').join(' ')}
-            {...canExpand ? { 'aria-expanded': isExpanded } : {}}
-            className={css.row}
-            onClick={open}
-            onKeyDown={handleKey}
-          >
-            {!canExpand
+          <SubagentRow label={primaryLabel} description={secondaryLabel} state={dotState} current={isCurrent}
+            ariaLabel={[primaryLabel, secondary, metrics].filter(Boolean).join(' ')} level={level} disabled={external}
+            expanded={canExpand ? isExpanded : undefined} onClick={open} onKeyDown={handleKey}
+            tokens={tokenMetric} duration={durationMetric?.compact}
+            disclosure={!canExpand
               ? reserveDisclosure && <span className={css.disclosureSpace} />
               : (
                 <button
@@ -362,50 +358,30 @@ function CatalogRows({
                   <IconChevronRightOutlineRegular />
                 </button>
               )}
-            <div className={css.clickarea}>
-              <span className={css.rowActivitySlot}>
-                <StateDot state={dotState} />
-              </span>
-              <span className={css.content}>
-                <span className={`${css.label} ${isCurrent ? css.currentLabel : ''}`}>{primaryLabel}</span>
-                {secondaryLabel !== undefined && (
-                  <span className={css.secondaryLabel}>{secondaryLabel}</span>
-                )}
-              </span>
-              {metrics !== '' && (
-                <span className={css.metrics}>
-                  {tokenMetric !== undefined && <span className={css.metricToken}>{tokenMetric}</span>}
-                  {durationMetric !== undefined && (
-                    <span className={css.metricDuration}>{durationMetric.compact}</span>
-                  )}
+            trailing={isCurrent
+              ? (
+                <span className={`${css.sidebarSpace} ${css.currentCheck}`} aria-hidden data-subagent-current>
+                  <IconCheckOutlineRegular size={16} />
                 </span>
-              )}
-              {isCurrent
-                ? (
-                  <span className={`${css.sidebarSpace} ${css.currentCheck}`} aria-hidden data-subagent-current>
-                    <IconCheckOutlineRegular size={16} />
-                  </span>
-                )
-                : external ? <span className={css.sidebarSpace} /> : (
-                  <Tooltip label={t('open.sidebar')} delayMs={500} side="bottom" align="end">
-                    <button
-                      type="button"
-                      className={css.sidebarButton}
-                      aria-label={t('open.sidebar.aria', { label: primaryLabel })}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        openChildAside({ parentSessionId, childSessionId: entry.id, mode: entry.mode })
-                        closeCatalog()
-                      }}
-                      onKeyDown={(event) => { event.stopPropagation() }}
-                    >
-                      <IconChevronRightOutlineRegular />
-                    </button>
-                  </Tooltip>
-                )}
-            </div>
-          </div>
+              )
+              : entry.mode === 'external' ? <span className={css.sidebarSpace} /> : (
+                <Tooltip label={t('open.sidebar')} delayMs={500} side="bottom" align="end">
+                  <button
+                    type="button"
+                    className={css.sidebarButton}
+                    aria-label={t('open.sidebar.aria', { label: primaryLabel })}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      openChildAside({ parentSessionId, childSessionId: entry.id, mode: entry.mode })
+                      closeCatalog()
+                    }}
+                    onKeyDown={(event) => { event.stopPropagation() }}
+                  >
+                    <IconChevronRightOutlineRegular />
+                  </button>
+                </Tooltip>
+              )} />
         )
         return (
           <div key={entry.id} className={css.node}>

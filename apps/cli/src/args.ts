@@ -99,7 +99,7 @@ function rejectElectronProfile(program: Command, profile: string): void {
 /** The launcher's own help text; each app prints its own. */
 const HELP_EXAMPLES = `
 Examples:
-  dsh codex                                 connect to the app-server at DSH_CODEX_SOCKET
+  dsh codex                                 connect to the app-server at CODEX_UNIX_SOCKET
   dsh web                                   boot the web profile (same as: dsh --profile web)
   dsh rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it

@@ -33,6 +33,7 @@
     "benchmarks/**/*.client.tsx",
     "benchmarks/support/**/*.ts",
     "packages/*/*/tests/**/*.client.spec.ts",
+    "packages/bundle/codex-app/tests/responses-fixture.ts",
     "packages/*/*/tests/**/*.client.spec.tsx",
     "packages/*/*/tests/**/*.client.tsx",
     "packages/*/*/tests/**/*.client.ts",
@@ -161,6 +162,8 @@
     { "path": "./packages/client/ui-device-info/tsconfig.client.json" },
     { "path": "./packages/client/ui-directory-picker-browse" },
     { "path": "./packages/client/ui-directory-picker-native" },
+    // The native protocol round-trip uses the Unix socket tunnel and the browser client together.
+    { "path": "./packages/bundle/codex-app/tsconfig.host.json" },
     { "path": "./packages/bundle/codex-app/tsconfig.client.json" },
     { "path": "./packages/host/directory-picker-auto/tsconfig.client.json" },
     { "path": "./packages/client/ui-goal" },

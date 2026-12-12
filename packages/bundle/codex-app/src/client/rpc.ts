@@ -9,10 +9,12 @@ interface Events {
   disconnected(reason: Error): void
 }
 
+/** Server rejection with the original numeric code and optional structured data. */
 export class RpcError extends Error {
   constructor(message: string, readonly code: number, readonly data: unknown) { super(message) }
 }
 
+/** A single initialized app-server connection with independent request IDs in each direction. */
 export class CodexConnection {
   private serial = 0
   private readonly pending = new Map<BaseRequestId, {
@@ -47,6 +49,12 @@ export class CodexConnection {
     } finally { clearTimeout(timer) }
   }
 
+  /**
+   * Correlate a typed request with one reply. Timed-out mutations are never replayed.
+   * @param method - Native RPC name.
+   * @param params - Method-specific arguments.
+   * @returns The matching server result.
+   */
   call<M extends keyof Methods>(method: M, params: Methods[M]['params']): Promise<Methods[M]['result']> {
     const id = ++this.serial
     return new Promise((resolve, reject) => {
@@ -63,8 +71,14 @@ export class CodexConnection {
     })
   }
 
+  /**
+   * Reply to an interactive server request.
+   * @param id - Server-issued ID.
+   * @param result - Decision or user response.
+   */
   answer(id: BaseRequestId, result: unknown): void { this.send({ id, result }) }
 
+  /** Reject outstanding calls and close the WebSocket. */
   close(): void {
     this.finish(new Error('Closed Codex connection'))
     this.socket.close()

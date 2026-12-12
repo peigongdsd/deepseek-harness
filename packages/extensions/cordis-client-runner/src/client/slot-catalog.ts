@@ -4134,6 +4134,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'root\' (client-ui-layout), so it exists while that entry is mounted',
     occupants: [
+      'codex-app Conversation key \'conversation\'',
       'client-ui-conversation ConversationPanel key \'conversation\'',
       'client-ui-plugin-manager PluginManagerPage',
       'client-ui-schedule TaskManagerPage',
@@ -6021,6 +6022,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'root\' (client-ui-layout), so it exists while that entry is mounted',
     occupants: [
+      'codex-app Leading',
       'client-ui-sidebar HeaderLeadingControls',
     ],
     replaceRisk: 'shadows-shipped-ui',
@@ -6197,6 +6199,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'root\' (client-ui-layout), so it exists while that entry is mounted',
     occupants: [
+      'codex-app Sidebar',
       'client-ui-sidebar SidebarRoot',
     ],
     replaceRisk: 'shadows-shipped-ui',

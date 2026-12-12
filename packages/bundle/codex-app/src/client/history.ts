@@ -1,11 +1,16 @@
 /** Turn/item reconciliation shared by paginated history and live notifications. */
 import type { Notification, ThreadItem, Turn, TurnPlanUpdatedNotification } from './protocol.generated.ts'
 
+/** Chronological turns with the latest plan and diff for each turn. */
 export interface History {
   turns: Turn[]
   diffs: Record<string, string>
   plans: Record<string, TurnPlanUpdatedNotification>
 }
+/**
+ * Create a new history with no shared mutable collections.
+ * @returns An empty transcript.
+ */
 export const emptyHistory = (): History => ({ turns: [], diffs: {}, plans: {} })
 
 function changeTurn(history: History, id: string, update: (turn: Turn) => Turn): History {
@@ -21,7 +26,12 @@ function changeItem(history: History, turnId: string, itemId: string, change: (i
   return changeTurn(history, turnId, turn => ({ ...turn, items: turn.items.map(item => item.id === itemId ? change(item) : item) }))
 }
 
-/** A terminal turn notification can omit items already streamed on the connection. */
+/**
+ * Merge by item ID because terminal notifications can omit streamed items.
+ * @param history - Current transcript.
+ * @param turn - New or updated turn from Codex.
+ * @returns The transcript with the latest turn state.
+ */
 export function putTurn(history: History, turn: Turn): History {
   const prior = history.turns.find(t => t.id === turn.id)
   if (!prior) return { ...history, turns: [...history.turns, turn] }
@@ -30,6 +40,12 @@ export function putTurn(history: History, turn: Turn): History {
   return changeTurn(history, turn.id, () => ({ ...prior, ...turn, items: [...items.values()] }))
 }
 
+/**
+ * Apply a notification for the selected thread.
+ * @param history - Current transcript.
+ * @param event - Notification on its active connection.
+ * @returns A new snapshot for handled events or the original snapshot otherwise.
+ */
 export function applyEvent(history: History, event: Notification): History {
   switch (event.method) {
     case 'turn/started':
@@ -89,7 +105,12 @@ function reconcileItem(stored: ThreadItem, live: ThreadItem): ThreadItem {
   return live
 }
 
-/** Pages arrive newest first. Merge overlapping snapshots without erasing live work or earlier items. */
+/**
+ * Reconcile a history page with any events received while it was in flight.
+ * @param history - Live transcript.
+ * @param page - Server turns in newest-first order.
+ * @returns Chronological turns with overlapping IDs merged.
+ */
 export function prependPage(history: History, page: Turn[]): History {
   const turns = new Map([...page].reverse().map(turn => [turn.id, turn]))
   for (const live of history.turns) {
@@ -104,4 +125,22 @@ export function prependPage(history: History, page: Turn[]): History {
     turns.set(live.id, { ...(stored.status === 'inProgress' ? live : stored), items: [...items.values()] })
   }
   return { ...history, turns: [...turns.values()] }
+}
+
+/**
+ * Codex can persist a child completion in both its parent turn and a notification turn.
+ * @param turns - Server turns in chronological order.
+ * @returns Display copies with one row per activity and the original turn IDs.
+ */
+export function transcriptTurns(turns: Turn[]): Turn[] {
+  const seen = new Set<string>()
+  return turns.map((turn) => {
+    const items = turn.items.filter((item) => {
+      if (item.type !== 'subAgentActivity') return true
+      if (seen.has(item.id)) return false
+      seen.add(item.id)
+      return true
+    })
+    return items.length === turn.items.length ? turn : { ...turn, items }
+  })
 }

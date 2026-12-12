@@ -632,6 +632,22 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-hmr -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-modules -->
+<a id="deepseek-aidsh-client-modules"></a>
+
+## `@deepseek-ai/dsh-client-modules`
+
+- `inject`: `loader`
+- `source`: [`packages/client/modules/src/index.ts:679`](../packages/client/modules/src/index.ts)
+
+```ts config-catalog
+interface BrowserProfile {
+  /** Browser entry packages to load with their dependencies. Omit to serve all active client plugins. */
+  browserRoots?: string[]
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-modules -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-product-analytics -->
 <a id="deepseek-aidsh-client-product-analytics"></a>
 
@@ -1002,6 +1018,23 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-trajectory -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-codex-app -->
+<a id="deepseek-aidsh-codex-app"></a>
+
+## `@deepseek-ai/dsh-codex-app`
+
+- `inject`: `webServer`
+- `source`: [`packages/bundle/codex-app/src/index.ts:11`](../packages/bundle/codex-app/src/index.ts)
+
+```ts config-catalog
+/** Transport settings for the owner-only Codex endpoint. */
+export interface Config {
+  /** Absolute path to the Unix WebSocket of the existing Codex app-server. */
+  socketPath: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-codex-app -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-basic -->
 <a id="deepseek-aidsh-compaction-basic"></a>
@@ -6614,7 +6647,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-config` | — | [`packages/client/config/src/index.ts`](../packages/client/config/src/index.ts) |
 | `@deepseek-ai/dsh-client-file-upload` | `agents` · `attachments` · `commands` · `connection` | [`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts) |
 | `@deepseek-ai/dsh-client-locale` | — | [`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts) |
-| `@deepseek-ai/dsh-client-modules` | `loader` | [`packages/client/modules/src/index.ts`](../packages/client/modules/src/index.ts) |
 | `@deepseek-ai/dsh-client-resources` | — | [`packages/client/resources/src/index.ts`](../packages/client/resources/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm` | — | [`packages/client/script-realm/src/index.ts`](../packages/client/script-realm/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm-iframe` | — | [`packages/client/script-realm-iframe/src/index.ts`](../packages/client/script-realm-iframe/src/index.ts) |

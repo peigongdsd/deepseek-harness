@@ -79,6 +79,8 @@ interface Config {
   host: string
   /** Listen port; zero requests an OS-assigned port. */
   port: number
+  /** Bind only this filesystem socket in a private service directory when configured. */
+  unixSocket?: string
   /**
    * Serve HTTPS with this certificate and key instead of plain HTTP. Both files
    * are read once, before the listener binds: an unreadable or empty file,
@@ -421,6 +423,13 @@ Source: [`packages/bundle/web-app/src/index.ts`](../../packages/bundle/web-app/s
 The browser HTTP carrier service. Activation loads any configured TLS material, then listens immediately; a material or listen failure rejects initialization, and the boot process reports the failed fiber. Route registration order does not affect requests because configured named routes must be distinct, and a request no named route matches is answered 404 until the fallback owner registers. HTTP and upgrade admission refusals carry `Cache-Control: no-store`.
 
 ```ts cordis-catalog
+/**
+ * Check the actual transport of an incoming request without trusting headers.
+ * @param socket - Socket supplied by the HTTP or upgrade carrier.
+ * @returns Whether this listener accepted the socket through its Unix endpoint.
+ */
+isUnixConnection(socket: object | undefined): boolean
+
 /**
  * The root URL local clients use to reach the bound listener: the protocol,
  * the {@link bindUrlHost} form of the bind address, and the listening port.
